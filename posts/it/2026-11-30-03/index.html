@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>꼬리 지연(p99)이 서비스 속도를 좌우하는 이유 — 평균이 숨기는 느린 1% — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-11-30">2026-11-30</time></div>
+    <h1>꼬리 지연(p99)이 서비스 속도를 좌우하는 이유 — 평균이 숨기는 느린 1%</h1>
+    <p><img alt="꼬리 지연 p99가 서비스 속도를 좌우하는 이유 썸네일, 긴 꼬리를 가진 지연 분포 곡선" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 꼬리 지연(tail latency)을 정리해 보겠습니다.
+평균 응답시간이 멀쩡한데도 사용자가 "느리다"고 느끼는 이유, 그리고 그 원인과 대처법을 다룹니다.</p>
+<p>먼저 결론부터 적겠습니다.</p>
+<ul>
+<li>요청 하나가 여러 서버를 거치면, 서버마다 드물던 지연이 사용자에게는 흔한 지연이 됩니다.</li>
+<li>그래서 대규모 서비스의 체감 속도는 평균이 아니라 p99·p999가 결정합니다.</li>
+<li>꼬리는 없앨 수 없으니, 헤지 요청·재시도 예산·지연 기반 로드밸런싱처럼 "꼬리를 견디는" 설계와 정직한 측정이 필요합니다.</li>
+</ul>
+<hr />
+<h2>■ 평균은 왜 거짓말을 하는가</h2>
+<p>응답시간을 빠른 순으로 줄 세웠다고 해 보겠습니다.
+p50(중앙값)은 한가운데 요청의 시간입니다.
+p99는 가장 느린 1%가 시작되는 지점이고, p999(p99.9)는 1,000건 중 가장 느린 1건의 경계입니다.</p>
+<p>지연 분포는 종 모양이 아닙니다.
+대부분의 요청은 빠르게 끝나고, GC 멈춤이나 디스크 플러시 같은 "끊김" 때문에 드문 요청만 크게 늦어집니다.
+분포가 여러 봉우리를 갖는 셈이라, 평균과 표준편차로는 그 모양을 설명하지 못합니다.</p>
+<p>p99가 높은데 p50이 정상이라면 일부 트래픽에만 간헐적인 문제가 있다는 신호입니다.
+p50까지 올라갔다면 전반적인 성능 저하입니다.
+두 숫자를 함께 봐야 하는 이유가 여기에 있습니다.</p>
+<p>그런데 "1%쯤이야" 하고 넘기기 쉽습니다.
+실제로는 그 1%를 만나는 사용자가 생각보다 훨씬 많습니다.
+한 사용자가 페이지 5개를 보며 리소스를 약 200번 요청한다고 가정하면, 95백분위보다 느린 요청을 단 한 번도 겪지 않을 확률은 0.95의 200제곱, 약 0.003%라는 계산이 있습니다.
+요청끼리 독립이라고 가정한 값이라 실제보다 비관적이라는 반론도 있습니다만, 방향은 분명합니다.
+꼬리는 드문 손님이 아니라 거의 모든 사용자가 한 번쯤 만나는 손님입니다.</p>
+<hr />
+<h2>■ 팬아웃이 꼬리를 키우는 수학</h2>
+<p>구글의 제프 딘(Jeff Dean)과 루이스 바로소(Luiz André Barroso)는 2013년 CACM에 실린 논문 "The Tail at Scale"에서 이 현상을 숫자로 보여 줬습니다.</p>
+<p>서버 한 대가 보통 10ms에 응답하지만 p99가 1초라고 하겠습니다.
+요청이 이 서버 하나만 거친다면 100건 중 1건만 느립니다.
+하지만 같은 서버 100대에 동시에 요청을 뿌리고 전부를 기다려야 한다면 이야기가 달라집니다.</p>
+<p>100대가 모두 빠를 확률은 0.99의 100제곱, 약 0.37입니다.
+즉 사용자 요청의 63%가 1초를 넘깁니다.
+개별 서버에서는 "드문 1%"였던 지연이, 사용자 입장에서는 "과반"이 되는 것입니다.</p>
+<p>서버당 1만 건 중 1건만 느린 아주 건강한 시스템이라도, 2,000대에 팬아웃하면 사용자 요청의 거의 5분의 1이 느려집니다.
+공식은 단순합니다.
+"서버 하나가 느리지 않을 확률"을 거치는 서버 수만큼 거듭제곱하면 됩니다.</p>
+<p><img alt="팬아웃 서버 수가 1대, 10대, 100대, 2,000대로 늘 때 느린 사용자 요청 비율이 1%, 약 10%, 63%, 약 20%로 변하는 다이어그램" src="./images/body-1.png" /></p>
+<p>논문은 구글 실제 서비스의 측정값도 실었습니다.
+리프 서버 하나에 보낸 요청의 p99는 10ms였습니다.
+그런데 모든 리프의 응답을 기다린 요청의 p99는 140ms로 늘었습니다.
+95%의 리프만 기다리면 70ms였습니다.
+가장 느린 5%를 기다리는 데 p99 지연의 절반이 쓰인 셈입니다.</p>
+<p>이 계산은 검색 엔진만의 일이 아닙니다.
+스프링 기반 BFF(Backend for Frontend)가 상품·재고·리뷰·추천 API를 <code>CompletableFuture</code>로 동시에 호출하고 <code>allOf()</code>로 모두 기다린다면, 그 화면의 지연은 가장 느린 하위 호출이 정합니다.
+마이크로서비스를 하나 더 붙일 때마다 꼬리 예산은 줄어듭니다.</p>
+<hr />
+<h2>■ 꼬리는 어디서 생기는가</h2>
+<p>논문은 변동성의 원인을 여러 갈래로 정리했습니다.
+웹 백엔드 개발자에게 익숙한 이름으로 바꿔 보면 다음과 같습니다.</p>
+<p><img alt="꼬리 지연의 다섯 가지 원인 카드: GC 멈춤, 큐잉, 공유 자원 경합, 백그라운드 작업, 전력 관리와 하드웨어" src="./images/body-2.png" /></p>
+<p><strong>가비지 컬렉션 멈춤.</strong>
+관리형 런타임은 메모리를 회수하려고 스레드를 멈춥니다.
+이런 멈춤은 평균에는 거의 보이지 않고 p99·p999에 주로 나타납니다.
+JVM이라면 수집기 선택이 꼬리에 직접 영향을 줍니다.
+OpenJDK의 ZGC는 JDK 15부터 정식 기능이 되었고, JDK 21에서 도입된 Generational ZGC는 "멈춤 시간 1ms 이하"를 목표로 합니다.</p>
+<p><strong>큐잉.</strong>
+도착하는 요청이 처리 속도를 앞지르면 스레드 풀과 커넥션 풀 앞에 줄이 생깁니다.
+큐잉 이론의 단순 모델(M/M/1)에서 평균 체류시간은 서비스 시간에 1/(1−이용률)을 곱한 값입니다.
+이 공식대로라면 이용률 50%에서 2배, 80%에서 5배, 90%에서 10배가 됩니다.
+CPU가 한가해 보여도 톰캣 스레드나 HikariCP 커넥션을 기다리는 줄은 길어질 수 있습니다.
+AWS의 마크 브루커(Marc Brooker)는 높은 백분위 지연을 "다가오는 과부하의 선행 지표"라고 표현했습니다.</p>
+<p><strong>공유 자원 경합.</strong>
+같은 머신의 다른 작업과 CPU 코어, 캐시, 메모리 대역폭, 네트워크를 나눠 씁니다.
+한 노드만 유독 느린 "시끄러운 이웃"과 핫 파티션도 여기에 속합니다.</p>
+<p><strong>백그라운드 작업.</strong>
+평소 자원을 조금 쓰는 데몬도 몇 밀리초씩 끊김을 만듭니다.
+저장소의 로그 컴팩션, 분산 파일시스템의 데이터 재구성, 배치 작업이 같은 큐를 쓰면 p99가 그 일정에 묶입니다.</p>
+<p><strong>전력 관리와 하드웨어.</strong>
+CPU는 잠시 전력 한도를 넘겨 달리다가 오래 지속되면 스로틀링합니다.
+절전 모드에서 활성 모드로 깨어날 때도 지연이 붙습니다.
+논문은 SSD 내부 가비지 컬렉션이 읽기 지연을 최대 100배까지 늘릴 수 있다고 적었습니다.</p>
+<p>이 원인들의 공통점은 "간헐적"이라는 것입니다.
+그래서 평균에는 숨고, 꼬리에서만 모습을 드러냅니다.</p>
+<hr />
+<h2>■ 꼬리를 줄이는 대신 견디는 법</h2>
+<p>예전에는 변동성을 모두 없애는 것이 목표였습니다.
+지금은 꼬리가 있다는 사실을 받아들이고, 그 위에서도 빠르게 응답하는 설계를 택합니다.
+논문이 말하는 "꼬리에 내성이 있는(tail-tolerant)" 시스템입니다.</p>
+<h3>요청 하나 안에서 쓰는 기법</h3>
+<p><strong>헤지 요청(hedged request).</strong>
+같은 요청을 다른 복제본에 한 번 더 보내고 먼저 오는 응답을 씁니다.
+핵심은 두 번째 요청을 바로 보내지 않는 것입니다.
+첫 요청이 그 유형의 p95를 넘길 때까지 기다렸다 보내면, 추가 부하를 약 5%로 묶으면서 꼬리를 크게 줄일 수 있습니다.
+논문의 BigTable 실험에서는 100대 서버에 흩어진 키 1,000개를 읽을 때, 10ms 뒤에 헤지 요청을 보내자 p999가 1,800ms에서 74ms로 줄었습니다.
+늘어난 요청은 2%였습니다.</p>
+<p><strong>묶인 요청(tied request).</strong>
+헤지 요청은 이미 큐에 들어간 요청을 구하지 못합니다.
+묶인 요청은 두 서버에 동시에 넣되, 서로의 존재를 알려 둡니다.
+한쪽이 실행을 시작하면 다른 쪽에 취소 메시지를 보내 중복 작업을 막습니다.
+논문의 실험에서 대기 시간 차이는 1ms였고, 거의 유휴 상태 클러스터의 p999가 98ms에서 61ms로, 동시에 정렬 작업이 돌던 클러스터에서는 159ms에서 108ms로 줄었습니다.
+디스크 사용률 증가는 1% 미만이었습니다.</p>
+<p><img alt="헤지 요청과 묶인 요청의 전송 시점, 취소 방식, 노리는 지연, 논문 실험 결과 비교 표" src="./images/body-3.png" /></p>
+<h3>요청과 요청 사이에서 쓰는 기법</h3>
+<p><strong>마이크로 파티션.</strong>
+데이터를 머신 수보다 훨씬 잘게 나눕니다.
+머신당 평균 20개 파티션이라면 약 5% 단위로 부하를 옮길 수 있고, 재분배도 1:1 구조보다 20배 빠릅니다.</p>
+<p><strong>선택적 복제.</strong>
+인기 있거나 중요한 항목만 복제본을 더 둡니다.
+핫 키 하나가 한 노드를 붙잡는 상황을 완화합니다.</p>
+<p><strong>지연 유발 보호관찰.</strong>
+느려진 서버를 잠시 서빙에서 빼되, 그림자 요청으로 지연을 계속 재다가 회복하면 돌려보냅니다.</p>
+<p><strong>지연 기반 로드밸런싱.</strong>
+라운드로빈은 서버가 얼마나 바쁜지 보지 않습니다.
+Envoy의 least request 방식은 무작위로 두 대를 골라 처리 중인 요청이 적은 쪽을 고르는 "두 개 중 선택(P2C)"을 씁니다.
+전체를 훑는 방식에 가까운 효과를 내면서, 여러 밸런서가 한 서버로 몰리는 쏠림에도 강합니다.</p>
+<p>검색처럼 결과가 조금 덜 완전해도 되는 서비스라면, 일정 비율의 리프가 응답했을 때 "충분히 좋은" 결과를 먼저 돌려주는 방법도 있습니다.
+다만 이는 드물게만 써야 한다고 논문은 덧붙입니다.</p>
+<hr />
+<h2>■ 타임아웃·재시도·백프레셔, 증폭을 막는 안전장치</h2>
+<p>헤지와 재시도는 약이자 독입니다.
+과부하 상태에서 모두가 다시 보내면 꼬리를 줄이기는커녕 장애를 키웁니다.</p>
+<p>구글 SRE 책은 두 겹의 예산을 권합니다.
+요청 하나는 최대 3번까지만 시도하고, 그 뒤에는 실패를 호출자에게 넘깁니다.
+여기에 클라이언트 단위로 "전체 요청 중 재시도 비율이 10% 미만일 때만" 재시도하는 예산을 더하면, 최악 3배였던 증폭이 일반적인 경우 1.1배로 줄어듭니다.
+또 재시도는 요청을 거절한 계층 바로 위 한 곳에서만 하라고 합니다.
+여러 계층이 저마다 재시도하면 시도 횟수가 곱셈으로 불어납니다.</p>
+<p>gRPC는 이 원칙을 설정으로 제공합니다.
+헤징 정책의 <code>maxAttempts</code>는 5를 넘길 수 없고, <code>hedgingDelay</code>로 두 번째 요청 시점을 정합니다.
+<code>retryThrottling</code>은 실패할 때 토큰을 깎고 성공할 때 채우다가, 토큰이 절반 아래로 떨어지면 헤지 요청을 멈춥니다.
+데드라인은 헤지된 요청 전체에 한 번만 적용됩니다.
+서버는 <code>grpc-retry-pushback-ms</code> 메타데이터로 "지금은 보내지 말라"고 되밀 수 있는데, 이것이 일종의 백프레셔입니다.</p>
+<p>스프링 환경이라면 Resilience4j의 <code>TimeLimiter</code>로 호출별 타임아웃(<code>timeoutDuration</code>)을 걸고, 시간이 지나면 진행 중인 작업을 취소할지(<code>cancelRunningFuture</code>)를 정할 수 있습니다.
+타임아웃 값은 감으로 정하기보다 하위 서비스의 실제 p99를 보고 정하는 편이 좋습니다.
+헤지 요청이나 재시도를 붙일 대상은 반드시 멱등(idempotent)한 읽기 호출로 한정하시길 권합니다.</p>
+<p><img alt="재시도 폭주를 막는 3단계: 요청당 최대 3회, 클라이언트 재시도 비율 10% 미만, 거절한 계층 바로 위에서만 재시도" src="./images/body-4.png" /></p>
+<hr />
+<h2>■ 측정이 틀리면 모든 결정이 틀린다</h2>
+<p>꼬리를 다루려면 먼저 꼬리를 제대로 재야 합니다.
+흔한 함정이 세 가지 있습니다.</p>
+<p><strong>첫째, 백분위를 평균내지 않습니다.</strong>
+서버 10대의 p99를 평균낸 값은 전체의 p99가 아닙니다.
+의미 있는 숫자가 되지 못하는데도, 많은 대시보드가 이 값을 버젓이 표시합니다.
+Micrometer 공식 문서도 애플리케이션에서 계산한 백분위는 태그나 인스턴스를 넘어 합칠 수 없다고 명시합니다.
+여러 인스턴스를 합쳐 보려면 백분위 대신 히스토그램 버킷을 내보내고, Prometheus의 <code>histogram_quantile</code>처럼 백엔드에서 버킷을 더한 뒤 계산해야 합니다.</p>
+<p>스프링 부트에서는 다음처럼 설정할 수 있습니다.</p>
+<pre><code class="language-yaml">management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 100ms,300ms,1s
+</code></pre>
+<p><code>percentiles</code> 속성으로 p99를 바로 내보낼 수도 있지만, 그 값은 인스턴스 하나만의 숫자라는 점을 기억해 두시면 좋겠습니다.</p>
+<p><strong>둘째, coordinated omission을 의심합니다.</strong>
+길 테네(Gil Tene)가 이름 붙인 측정 결함입니다.
+부하 생성기가 응답을 기다리느라 다음 요청을 보내지 않으면, 서버가 멈춘 바로 그 구간의 측정이 통째로 빠집니다.
+테네가 든 예에서는 약 1ms 간격 테스트 중 한 호출이 536ms 멈추자, 약 535번의 요청 기회가 기록되지 않았습니다.
+그 결과 99.99백분위가 실제보다 수만 배 낮게 보고될 수 있다고 계산했습니다.
+결국 큐에서 기다린 시간은 빠지고 서버가 일한 시간만 남는 셈입니다.</p>
+<p><strong>셋째, 도구를 고릅니다.</strong>
+HdrHistogram은 유효숫자 자릿수로 정밀도를 정합니다.
+3자리면 전 범위에서 오차 0.1% 이내를 유지하고, 메모리는 샘플 수와 상관없이 고정입니다.
+기대 요청 간격을 함께 넘기면 coordinated omission으로 빠진 샘플을 채워 넣는 보정도 할 수 있습니다.
+다만 이 보정은 부분적입니다.
+가능하면 일정한 속도로 요청을 보내는 부하 생성기를 쓰는 것이 근본적인 해법입니다.</p>
+<p><img alt="백분위는 평균내지 말고 히스토그램을 합친 뒤 계산하라는 강조 박스" src="./images/body-5.png" /></p>
+<hr />
+<p>정리하면 이렇습니다.</p>
+<p>팬아웃은 드문 지연을 흔한 지연으로 바꿉니다.
+원인은 GC, 큐, 경합, 백그라운드 작업, 하드웨어처럼 늘 곁에 있는 것들입니다.
+그래서 꼬리를 없애기보다 견디는 설계를 택하고, 재시도에는 예산을 두며, 측정은 히스토그램으로 정직하게 해야 합니다.
+한계도 있습니다.
+헤지와 복제는 자원을 더 쓰고, 멱등하지 않은 요청에는 쓰기 어렵습니다.
+모든 서비스에 모든 기법이 필요한 것도 아닙니다.</p>
+<p>핵심은 한 줄로 남습니다.
+"사용자는 평균을 경험하지 않는다. 꼬리를 경험한다."</p>
+<p>우리 서비스가 빠르냐고 다시 물으신다면, 이제는 평균이 아니라 p99를 먼저 열어 보고 답하겠습니다.</p>
+<hr />
+<h3>참고자료</h3>
+<ol>
+<li>Jeffrey Dean, Luiz André Barroso, "The Tail at Scale", Communications of the ACM 56(2), 2013 — <a href="https://cacm.acm.org/?p=49369">https://cacm.acm.org/?p=49369</a></li>
+<li>같은 논문 PDF (CMU 강의 자료) — <a href="https://www.andrew.cmu.edu/user/gaurij/18-847F-Readings/tail_at_scale.pdf">https://www.andrew.cmu.edu/user/gaurij/18-847F-Readings/tail_at_scale.pdf</a></li>
+<li>Google Research, The Tail at Scale — <a href="https://research.google/pubs/pub40801/">https://research.google/pubs/pub40801/</a></li>
+<li>Adrian Colyer, The Morning Paper, "The Tail at Scale" — <a href="https://blog.acolyer.org/2015/01/15/the-tail-at-scale/">https://blog.acolyer.org/2015/01/15/the-tail-at-scale/</a></li>
+<li>CMU 15-719 Tail Latency 강의 자료 — <a href="https://www.cs.cmu.edu/~garth/15719/lectures/719-S17_tail_latency.pdf">https://www.cs.cmu.edu/~garth/15719/lectures/719-S17_tail_latency.pdf</a></li>
+<li>Gil Tene, "Coordinated Omission", mechanical-sympathy — <a href="https://groups.google.com/g/mechanical-sympathy/c/icNZJejUHfE">https://groups.google.com/g/mechanical-sympathy/c/icNZJejUHfE</a></li>
+<li>HdrHistogram — <a href="https://hdrhistogram.github.io/HdrHistogram">https://hdrhistogram.github.io/HdrHistogram</a></li>
+<li>Tyler Treat, "Everything You Know About Latency Is Wrong" — <a href="https://bravenewgeek.com/everything-you-know-about-latency-is-wrong/">https://bravenewgeek.com/everything-you-know-about-latency-is-wrong/</a></li>
+<li>Micrometer, Histograms and Percentiles — <a href="https://docs.micrometer.io/micrometer/reference/concepts/histogram-quantiles.html">https://docs.micrometer.io/micrometer/reference/concepts/histogram-quantiles.html</a></li>
+<li>Google SRE Book, Chapter 21 Handling Overload — <a href="https://sre.google/sre-book/handling-overload/">https://sre.google/sre-book/handling-overload/</a></li>
+<li>gRPC, Request Hedging — <a href="https://grpc.io/docs/guides/request-hedging">https://grpc.io/docs/guides/request-hedging</a></li>
+<li>Envoy, Supported load balancers — <a href="https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/load_balancing/load_balancers">https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/load_balancing/load_balancers</a></li>
+<li>OpenJDK JEP 439: Generational ZGC — <a href="https://openjdk.org/jeps/439">https://openjdk.org/jeps/439</a></li>
+<li>Marc Brooker, "Latency, Utilization, and Queueing" — <a href="https://brooker.co.za/blog/2021/08/05/utilization.html">https://brooker.co.za/blog/2021/08/05/utilization.html</a></li>
+<li>Redis, "Tail latency: why the slowest requests matter most" — <a href="https://redis.io/blog/tail-latency-why-slowest-requests-matter-most">https://redis.io/blog/tail-latency-why-slowest-requests-matter-most</a></li>
+<li>Resilience4j, Timeout — <a href="https://resilience4j.readme.io/docs/timeout">https://resilience4j.readme.io/docs/timeout</a></li>
+</ol>
+<p class="hashtags">#꼬리지연 #TailLatency #p99 #분산시스템 #헤지요청 #재시도예산 #CoordinatedOmission #HdrHistogram #스프링부트 #백엔드성능</p>
+
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
