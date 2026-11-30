@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JVM 이스케이프 분석 원리 — C2는 어떻게 힙 할당과 락을 지우는가 — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-01">2026-12-01</time></div>
+    <h1>JVM 이스케이프 분석 원리 — C2는 어떻게 힙 할당과 락을 지우는가</h1>
+    <p><img alt="JVM 이스케이프 분석 원리 썸네일 — C2가 힙 할당과 락을 지우는 방법" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 JVM 이스케이프 분석(Escape Analysis)이 실제로 무엇을 하는지 정리해 보겠습니다.
+C2 JIT 컴파일러가 객체의 탈출 여부를 어떻게 판정하는지, 그 결과로 힙 할당과 락이 어떻게 사라지는지, 그리고 언제 실패하는지를 차례로 짚습니다.
+마지막에는 스프링 백엔드 코드에서 무엇을 기대하고 무엇을 기대하지 말아야 하는지까지 다룹니다.</p>
+<p>먼저 결론부터 적어 두겠습니다.</p>
+<ul>
+<li>HotSpot C2는 객체를 스택에 할당하지 않습니다. 대신 객체를 필드 단위로 쪼개 지역 변수로 바꾸는 <strong>스칼라 치환</strong>을 합니다.</li>
+<li>이 최적화는 <strong>인라이닝이 먼저 성공해야</strong> 동작합니다. 호출 지점이 다형적이 되는 순간 할당이 되살아납니다.</li>
+<li>실측 연구에서 최적화 후보 메서드 가운데 실제로 할당이나 락을 지운 비율은 <strong>약 13%</strong> 수준이었습니다. 기대가 아니라 측정의 대상입니다.</li>
+</ul>
+<hr />
+<h2>■ 이스케이프 분석은 '분석'이고, 최적화는 따로 있다</h2>
+<p>이름 때문에 자주 오해를 받습니다.
+이스케이프 분석 자체는 최적화가 아닙니다.
+Aleksey Shipilëv의 표현을 빌리면 "EA는 분석 단계"이고, 그 결과를 쓰는 최적화가 별도로 존재합니다.</p>
+<p>분석이 묻는 질문은 두 가지입니다.
+이 객체가 만들어진 <strong>메서드 밖으로</strong> 나가는가.
+그리고 만든 <strong>스레드 밖으로</strong> 나가는가.</p>
+<p>두 질문에 모두 "아니오"라는 증명이 나오면, 컴파일러는 세 가지 최적화를 고려할 수 있습니다.
+스택 할당, 락 소거, 그리고 스칼라 치환입니다.
+이 중 HotSpot이 실제로 하는 것은 뒤의 두 가지뿐입니다.
+Oracle 공식 문서와 OpenJDK 위키 모두 "C2는 전역 탈출하지 않는 객체라도 힙 할당을 스택 할당으로 바꾸지 않는다"고 명시합니다.</p>
+<p>역사도 짧게 짚어 두겠습니다.
+이스케이프 분석은 Java SE 6u23부터 기본으로 켜져 있습니다.
+C2의 구현은 HotSpot 소스의 <code>opto/escape.hpp</code>에 있고, 1999년 OOPSLA에 발표된 Choi 등의 논문 "Escape Analysis for Java"를 변형한 알고리즘입니다.
+C2는 분석하는 메서드마다 <strong>연결 그래프(connection graph)</strong>를 만듭니다.
+노드는 객체, 지역 변수 역할을 하는 IR 노드(Phi, 호출 반환값 등), 그리고 객체 필드입니다.
+"어떤 변수가 어떤 객체를 가리키고, 그 객체의 필드가 또 무엇을 가리키는가"를 그래프로 따라가며 탈출 여부를 전파하는 방식입니다.</p>
+<hr />
+<h2>■ NoEscape · ArgEscape · GlobalEscape — 세 가지 판정</h2>
+<p>연결 그래프를 따라간 결과, 각 할당은 세 상태 중 하나로 분류됩니다.</p>
+<table>
+<thead>
+<tr>
+<th>상태</th>
+<th>의미</th>
+<th>C2가 하는 일</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NoEscape</td>
+<td>메서드·스레드를 벗어나지 않고 다른 호출에도 넘겨지지 않음</td>
+<td>할당 제거(스칼라 치환) + 락 제거</td>
+</tr>
+<tr>
+<td>ArgEscape</td>
+<td>인자로 넘겨지지만, 호출된 쪽에서도 전역 탈출하지 않음</td>
+<td>락 제거(할당은 유지)</td>
+</tr>
+<tr>
+<td>GlobalEscape</td>
+<td>static 필드나 탈출한 객체의 필드에 저장, 또는 반환됨</td>
+<td>최적화 없음</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="NoEscape, ArgEscape, GlobalEscape 세 가지 탈출 상태와 C2의 처리 비교 표" src="./images/body-1.png" /></p>
+<p>여기서 눈여겨볼 지점은 ArgEscape입니다.
+이 판정은 호출되는 메서드의 <strong>바이트코드를 분석해서</strong> 내립니다.
+그런데 이 프로시저 간 분석에는 꽤 엄격한 제한이 있습니다.
+OpenJDK 쪽 상태 보고서(Cesar Soares Lucas 작성)에 따르면 바이트코드 수준 분석은 static 메서드에만 적용되고, 가상 메서드는 분석하지 않으며, <strong>150바이트를 넘는 메서드는 아예 분석하지 않고</strong> 그 안으로 넘어간 객체를 전역 탈출로 취급합니다.</p>
+<p>그래서 실제로는 ArgEscape에 기대기보다, 호출 자체가 사라지는 편이 훨씬 중요합니다.
+인라이닝이 그 역할을 합니다.</p>
+<hr />
+<h2>■ 스칼라 치환 — 객체가 레지스터로 흩어지는 과정</h2>
+<p>NoEscape로 판정된 객체는 필드 단위로 분해됩니다.
+<code>new Point(x, y)</code>라면 <code>Point</code>라는 객체 대신 <code>x</code>, <code>y</code>라는 두 개의 지역 값만 남습니다.
+필드 읽기는 마지막에 쓴 값으로 대체됩니다.
+이 값들은 레지스터에 놓이고, 레지스터가 부족하면 스택으로 밀려납니다(spill).
+객체 헤더는 만들어지지조차 않습니다.</p>
+<pre><code class="language-java">// 원래 코드
+int area(int w, int h) {
+    Rect r = new Rect(w, h);   // 힙 할당처럼 보인다
+    return r.w * r.h;
+}
+
+// 인라이닝 + 스칼라 치환 후 C2가 사실상 만드는 코드
+int area(int w, int h) {
+    int r_w = w;               // 객체 없음, 헤더 없음
+    int r_h = h;
+    return r_w * r_h;
+}
+</code></pre>
+<p><img alt="스칼라 치환 단계 다이어그램 — new 객체, 인라이닝, 탈출 분석, 필드 분해, 레지스터" src="./images/body-2.png" /></p>
+<p>Shipilëv는 이것이 스택 할당과 "겉보기에만 대칭"이라고 지적합니다.
+진짜 스택 할당이라면 헤더와 필드를 통째로 스택에 올리고, 나중에 객체가 탈출하면 그에 맞는 처리가 필요합니다.
+스칼라 치환은 객체라는 형태 자체를 버리기 때문에 그런 부담이 없습니다.
+대신 객체의 정체성(identity)이 필요한 순간에는 쓸 수 없습니다.</p>
+<p>Oracle 문서에는 실무적인 예가 하나 나옵니다.
+<code>getPerson()</code>이 내부 필드를 보호하려고 <code>new Person(person)</code>으로 방어적 복사본을 돌려주는 경우입니다.
+호출하는 쪽이 이름과 나이만 읽고 버린다면, 루프 안에서 인라이닝된 뒤 이 복사 자체가 제거될 수 있습니다.
+캡슐화를 위한 코드가 성능 비용 없이 남을 수 있다는 뜻입니다.</p>
+<hr />
+<h2>■ 락 소거 — 아무도 보지 않는 락은 소리가 나지 않는다</h2>
+<p>자바 메모리 모델에서 다른 스레드가 관찰할 수 없는 락은 아무 효과도 보장하지 않습니다.
+그러니 탈출하지 않는 객체에 대한 <code>synchronized</code>는 지워도 의미가 바뀌지 않습니다.</p>
+<p>Shipilëv의 실험이 이를 깔끔하게 보여 줍니다.
+필드 하나를 증가시키는 <code>baseline()</code>과, 같은 일을 <code>synchronized (new Object())</code> 안에서 하는 <code>locked()</code>를 비교했습니다.
+기본 설정에서는 둘 다 약 0.268 ns/op였고, 생성된 어셈블리가 동일했습니다.
+할당도 락도 모두 사라졌다는 뜻입니다.
+<code>-XX:-EliminateLocks</code> 또는 <code>-XX:-DoEscapeAnalysis</code>를 주자 <code>locked()</code>는 약 11.59 ns/op로 40배 넘게 느려졌습니다.</p>
+<p>한 가지 덧붙이면, 락 소거는 NoEscape에만 해당하지 않습니다.
+OpenJDK 위키와 Oracle 문서 모두 전역 탈출하지 않는 객체, 즉 ArgEscape 객체의 락도 제거한다고 설명합니다.
+예전엔 지역 <code>StringBuffer</code>나 <code>Vector</code> 같은 동기화 컬렉션을 메서드 안에서 쓰면 손해라는 조언이 많았습니다.
+지금은 탈출만 하지 않는다면, 그 동기화 비용은 대개 컴파일러가 치워 줍니다.</p>
+<hr />
+<h2>■ 인라이닝이 열쇠다 — 그리고 메가모픽 호출이 자물쇠다</h2>
+<p>Java Magazine에 실린 Chris Newland와 Ben Evans의 글은 이를 한 문장으로 요약합니다.
+이스케이프 분석은 자동 인라이닝에 의존하며, <strong>인라이닝 없이는 사실상 쓸모가 없다</strong>는 것입니다.</p>
+<p>이유는 간단합니다.
+메서드를 호출하면 리시버 객체는 <code>this</code>로 넘어갑니다.
+소스만 보면 대부분의 객체가 ArgEscape입니다.
+호출이 인라이닝되어 하나의 컴파일 단위로 합쳐진 뒤에야 비로소 NoEscape가 됩니다.</p>
+<p>같은 글의 Rect 예제는 1억 쌍의 <code>Rect</code>를 만드는 루프입니다.
+순진하게 계산하면 2억 번의 할당입니다.
+기본 설정에서는 <code>-XX:+PrintGCDetails</code> 로그에 GC 이벤트가 하나도 찍히지 않았습니다.
+<code>-XX:-DoEscapeAnalysis</code>로 끄자 "Allocation Failure"로 인한 minor GC가 줄줄이 발생했습니다.</p>
+<p>문제는 인라이닝이 깨지는 순간입니다.
+Richard Startin의 실험은 스프링 개발자에게 특히 와닿습니다.
+<code>Optional.ofNullable(value).map(mapper)</code>를 반환하는 인터페이스를 두고, 구현체를 1개에서 4개까지 늘려 가며 호출 지점의 형태를 바꿨습니다.</p>
+<ul>
+<li>구현체 1개(모노모픽): 할당은 <code>Instant</code> 하나분인 <strong>24 B/op</strong>. <code>Optional</code>은 사라졌습니다.</li>
+<li>구현체 2개 이상: <strong>40 B/op</strong>. 늘어난 16바이트가 바로 <code>Optional</code> 객체(헤더 12B + 압축 참조 4B)입니다.</li>
+<li>할당이 없는 변형에서는 1개일 때 사실상 0 B/op, 3~4개일 때 32 B/op. 이번에는 람다 캡처 객체가 추가로 살아났습니다.</li>
+<li>입력이 null이면 <code>Optional.empty()</code>가 공유 인스턴스라 할당이 생기지 않았습니다.</li>
+</ul>
+<p>코드는 한 글자도 바뀌지 않았습니다.
+바뀐 것은 런타임에 그 호출 지점을 지나가는 구현 클래스의 개수뿐입니다.
+인터페이스 뒤에 구현이 여러 개 있는 서비스 계층, 전략 패턴, AOP 프록시가 섞인 호출 경로를 떠올려 보시면 남의 이야기가 아닙니다.</p>
+<hr />
+<h2>■ 측정하는 법 — 플래그와 JMH -prof gc</h2>
+<p>이스케이프 분석 관련 C2 플래그는 대부분 기본으로 켜져 있습니다.
+"켜야 하는" 플래그가 아니라 "꺼서 비교하는" 플래그로 보시면 됩니다.</p>
+<table>
+<thead>
+<tr>
+<th>플래그</th>
+<th>기본값</th>
+<th>역할</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-XX:+DoEscapeAnalysis</code></td>
+<td>true</td>
+<td>이스케이프 분석 수행</td>
+</tr>
+<tr>
+<td><code>-XX:+EliminateAllocations</code></td>
+<td>true</td>
+<td>분석 결과로 할당 제거(스칼라 치환)</td>
+</tr>
+<tr>
+<td><code>-XX:+EliminateLocks</code></td>
+<td>true</td>
+<td>락 제거·락 병합</td>
+</tr>
+<tr>
+<td><code>-XX:EliminateAllocationArraySizeLimit</code></td>
+<td>64</td>
+<td>스칼라 치환할 배열의 최대 원소 수</td>
+</tr>
+<tr>
+<td><code>-XX:+EliminateAutoBox</code></td>
+<td>true</td>
+<td>오토박싱 제거 최적화</td>
+</tr>
+</tbody>
+</table>
+<p><code>PrintEscapeAnalysis</code>, <code>PrintEliminateAllocations</code> 같은 출력 플래그는 디버그 빌드 전용이라 일반 JDK에서는 쓸 수 없습니다.
+그래서 실무에서는 결과, 즉 <strong>할당량</strong>을 재는 쪽이 현실적입니다.</p>
+<pre><code class="language-bash"># 기본 설정 vs 이스케이프 분석 끔
+java -jar benchmarks.jar MyBench -prof gc
+java -jar benchmarks.jar MyBench -prof gc -jvmArgsAppend -XX:-DoEscapeAnalysis
+</code></pre>
+<p>JMH의 <code>-prof gc</code>가 보여 주는 지표 중 가장 중요한 것은 <code>gc.alloc.rate.norm</code>, 즉 <strong>연산 1회당 할당 바이트</strong>입니다.
+초당 할당량(<code>gc.alloc.rate</code>)은 처리량에 따라 출렁이지만, 정규화된 값은 코드의 성질을 그대로 드러냅니다.</p>
+<p><img alt="JMH -prof gc 측정 결과 비교 — 스칼라 치환 성공 0 B/op 대 실패 16 B/op, Optional 24 B/op 대 40 B/op" src="./images/body-3.png" /></p>
+<p>Shipilëv의 벤치마크가 좋은 기준점입니다.
+객체 하나를 만들고 필드 하나를 읽고 버리는 <code>single()</code>은 1.919 ns/op에 <code>gc.alloc.rate.norm</code>이 약 10⁻⁶ B/op, 사실상 0이었습니다.
+<code>-prof perfasm</code>으로 어셈블리를 보면 필드를 읽는 <code>mov</code> 명령 한 줄만 남아 있습니다.
+반면 다음 절에서 볼 <code>split()</code>은 16 B/op, 3.781 ns/op, 측정 중 GC가 1,460번 일어났습니다.</p>
+<hr />
+<h2>■ 이스케이프 분석이 실패하는 다섯 가지 패턴</h2>
+<p>여기가 이 글의 핵심입니다.
+C2의 이스케이프 분석은 <strong>흐름 비민감(flow-insensitive)</strong>입니다.
+어느 한 경로에서라도 탈출하면, 모든 경로에서 탈출한 것으로 봅니다.
+그리고 증명하지 못하면 탈출했다고 가정합니다.
+이 두 원칙에서 실패 패턴이 나옵니다.</p>
+<p><img alt="이스케이프 분석이 실패하는 다섯 가지 패턴과 성공 비율 통계" src="./images/body-4.png" /></p>
+<p><strong>1) 제어흐름 병합.</strong>
+분기마다 다른 객체를 만들어 같은 변수에 담는 코드입니다.</p>
+<pre><code class="language-java">MyObject o;
+if (flag) o = new MyObject(x);
+else      o = new MyObject(x);
+return o.x;   // 둘 다 탈출하지 않는데도 할당이 살아난다
+</code></pre>
+<p>Shipilëv는 "사람 눈에는 두 객체 모두 명백히 탈출하지 않는데도 EA가 깨진다"고 적었습니다.
+C2 내부에서 이 변수는 Phi 노드가 되고, 어느 할당에서 온 객체인지 모호해지면서 스칼라 치환이 포기됩니다.
+Microsoft는 이를 고치려고 필드 로드를 각 분기로 끌어올려 Phi가 객체 대신 값을 합치게 만드는 <code>ReduceAllocationMerges</code>를 개발했습니다.
+Renaissance 벤치마크의 NaiveBayes와 ScalaDoku에서 실행 시간이 각각 약 10%, 20% 개선됐다고 보고했습니다.
+다만 이 기능은 버그 보고가 이어져 업스트림 JDK 22에서 기본 비활성화됐고, 이후 JDK 23~25에도 관련 버그가 보고됐습니다.
+사용하는 JDK에서 실제로 켜져 있는지는 <code>-XX:+PrintFlagsFinal</code>로 확인하시길 권합니다.</p>
+<p><strong>2) 인라이닝 실패와 메가모픽 호출.</strong>
+앞서 본 Optional 사례입니다.
+인라이닝되지 않은 인스턴스 메서드에 객체가 넘어가면, 그 메서드가 무엇을 하든 탈출로 간주됩니다.</p>
+<p><strong>3) 큰 배열과 가변 인덱스.</strong>
+배열은 원소 64개(<code>EliminateAllocationArraySizeLimit</code>)를 넘으면 대상이 아닙니다.
+한도 안이라도 안심할 수 없습니다.
+OpenJDK 메일링 리스트의 한 사례에서는 상수 인덱스로 펼친 코드는 스칼라 치환됐지만, 루프에서 <code>arr[i--]</code>처럼 가변 인덱스로 접근하거나 배열을 객체로 감싸자 할당이 돌아왔습니다.
+가변 인자(<code>...</code>) 호출도 매번 배열을 만든다는 점을 기억해 두시면 좋겠습니다.</p>
+<p><strong>4) 루프를 건너는 객체.</strong>
+한 반복에서 만든 객체를 다음 반복으로 넘기는 패턴은 제거되지 않습니다.</p>
+<p><strong>5) 객체 동일성에 의존하는 연산.</strong>
+정체성이 필요하면 객체를 지울 수 없습니다.
+다만 비탈출 객체와의 단순한 참조 비교 정도는 컴파일러가 접어 버립니다.</p>
+<p>이 제약들이 실제로 얼마나 큰지 보여 주는 통계도 있습니다.
+Renaissance와 DaCapo를 분석한 상태 보고서에서, C2가 컴파일한 메서드 중 할당·락·오토박싱을 포함한 후보는 약 35%였습니다.
+그 후보 중 <strong>약 80%는 EA가 모든 객체를 탈출로 판정해 탈락</strong>했습니다.
+C2 자체 제약으로 빠진 것은 약 7%(그중 제어흐름 병합이 최대)였고, 실제로 하나 이상의 객체를 스칼라 치환하거나 락을 지운 메서드는 <strong>약 13%</strong>에 그쳤습니다.</p>
+<hr />
+<h2>■ Graal의 Partial Escape Analysis는 무엇이 다른가</h2>
+<p>흐름 비민감성이라는 근본 한계를 정면으로 다룬 것이 Graal 컴파일러의 <strong>부분 이스케이프 분석(PEA)</strong>입니다.
+Lukas Stadler, Thomas Würthinger, Hanspeter Mössenböck가 CGO 2014에서 발표했습니다.</p>
+<p>발상은 이렇습니다.
+객체의 상태를 제어흐름을 따라가며 추적합니다.
+탈출하지 않는 분기에서는 객체를 "가상(virtual)" 상태로 둔 채 스칼라 치환하고, <strong>탈출하는 분기에서만 실제 할당을 만듭니다</strong>.
+논문은 이를 materialization이라 부릅니다.
+할당을 탈출 지점으로 옮길 뿐이라, 실행 중 할당 횟수가 원래 코드보다 늘어나지 않습니다.
+병합점에서는 필드 값을 phi로 합치고, 락도 가상 객체에 대해서는 잠금 횟수만 기록한 채 제거합니다.</p>
+<pre><code class="language-java">Response handle(Request req) {
+    Ctx ctx = new Ctx(req);          // 대부분의 요청에서 탈출하지 않음
+    if (ctx.isError()) {
+        errorLog.add(ctx);           // 드문 에러 경로에서만 탈출
+    }
+    return ctx.toResponse();
+}
+// C2: 한 경로라도 탈출 → 항상 힙 할당
+// Graal PEA: 에러 분기에서만 할당, 정상 경로는 스칼라 치환
+</code></pre>
+<p><img alt="HotSpot C2 이스케이프 분석과 Graal Partial Escape Analysis 비교 표" src="./images/body-5.png" /></p>
+<p>논문의 수치는 꽤 인상적입니다.
+ScalaDaCapo의 factorie에서 할당 바이트가 58.5% 줄고 처리량이 33.0% 늘었습니다.
+SPECjbb2005에서는 할당 횟수 38.1% 감소, 처리량 8.7% 향상이었습니다.
+같은 논문이 비교한 HotSpot 서버 컴파일러의 EA 이득은 DaCapo 0.9%, ScalaDaCapo 7.4%, SPECjbb2005 5.4%였습니다.
+반면 일반 DaCapo 평균은 2.2% 향상에 그쳤고, jython은 컴파일된 코드가 커지면서 오히려 2.1% 느려졌습니다.
+만능은 아니라는 뜻입니다.</p>
+<p>C2에도 PEA를 들이려는 시도가 있었습니다.
+2021년 AWS 엔지니어들이 RFC를 올렸고, 2022년에는 파서 단계에서 복제 후 제거하는 방식의 프로토타입이 논의됐습니다.
+Oracle의 Vladimir Ivanov는 "제거된 할당 하나당 런타임 할당이 하나를 넘어서는 안 된다"는 불변식을 짚었습니다.
+제가 확인한 범위에서는 아직 업스트림 C2의 기본 기능으로 들어오지 않았습니다.</p>
+<hr />
+<h2>■ 스프링 백엔드 개발자가 가져갈 것</h2>
+<p>이론을 실무 언어로 옮기면 이렇습니다.</p>
+<ul>
+<li><strong>짧게 살다 죽는 값 객체는 생각보다 싸다.</strong> 메서드 안에서 만들고 읽고 버리는 DTO, 좌표, 범위 같은 객체는 인라이닝이 되는 한 할당 없이 사라질 수 있습니다. 가독성을 해치면서까지 원시 타입으로 풀어 쓸 필요는 대개 없습니다.</li>
+<li><strong>Optional과 람다는 호출 지점의 형태에 달려 있다.</strong> 단일 구현으로 인라이닝되면 래퍼와 캡처 객체가 사라지지만, 구현이 셋 이상 섞인 인터페이스 경로에서는 매 호출 16바이트씩 되살아났습니다. 핫패스의 추상화 계층을 줄이는 것이 개별 객체를 아끼는 것보다 효과가 큽니다.</li>
+<li><strong>스트림은 단정하지 말고 재야 한다.</strong> 스트림 파이프라인은 여러 단계의 람다와 내부 객체를 거치는 긴 호출 사슬입니다. 인라이닝 예산 안에 다 들어오면 이득을 볼 수 있지만, 어디서 끊길지는 코드와 JDK 버전에 따라 다릅니다. 이번 리서치에서 이를 일반화할 수치는 찾지 못했습니다.</li>
+<li><strong>탈출 지점은 분기 밖으로 빼라.</strong> 정상 경로와 에러 경로가 한 객체를 공유하면 C2는 항상 힙에 둡니다. 에러 처리용 객체는 그 분기 안에서 따로 만드는 편이 C2 친화적입니다.</li>
+<li><strong>가변 인자 로깅과 작은 배열을 조심하라.</strong> 가변 인자 호출은 배열을 만듭니다. 64개 이하라도 루프에서 가변 인덱스로 쓰면 스칼라 치환되지 않을 수 있습니다.</li>
+<li><strong>GC 튜닝 전에 할당률부터.</strong> Startin의 실험에서는 SerialGC에서 G1으로 바꿀 때의 쓰기 장벽 비용이 인라이닝을 잃는 비용과 비슷한 수준이었습니다. 할당 자체를 줄이면 어떤 수집기를 쓰든 이득입니다.</li>
+</ul>
+<p>한계도 분명히 적어 두겠습니다.
+이 최적화는 보장되지 않습니다.
+같은 코드라도 워밍업 정도, 프로파일, 런타임에 섞이는 클래스에 따라 결과가 달라집니다.
+그래서 핫패스라면 JMH <code>-prof gc</code>로 <code>gc.alloc.rate.norm</code>을 직접 확인하는 습관이 가장 확실합니다.</p>
+<hr />
+<p>정리하면 이렇습니다.
+C2의 이스케이프 분석은 객체를 스택에 올리지 않고, 필드로 흩어 레지스터에 녹입니다.
+그 마법은 인라이닝이라는 전제 위에서만 작동하며, 분기가 합쳐지거나 호출이 다형적이 되면 조용히 물러납니다.</p>
+<p>"객체를 아끼려 애쓰기보다, 컴파일러가 증명할 수 있는 코드를 쓰는 것."</p>
+<p>이스케이프 분석을 믿고 코드를 써도 되겠냐고 물으신다면, 믿되 반드시 재 보라고 답하겠습니다.</p>
+<hr />
+<h2>참고자료</h2>
+<ol>
+<li>OpenJDK Wiki, "Escape Analysis" — <a href="https://wiki.openjdk.org/x/boC0">https://wiki.openjdk.org/x/boC0</a></li>
+<li>Oracle, Java SE 25 HotSpot VM Performance Enhancements — <a href="https://docs.oracle.com/en/java/javase/25/vm/java-hotspot-virtual-machine-performance-enhancements.html">https://docs.oracle.com/en/java/javase/25/vm/java-hotspot-virtual-machine-performance-enhancements.html</a></li>
+<li>Chris Newland, Ben Evans, "Escape Analysis in the HotSpot JIT Compiler", Java Magazine (2021) — <a href="https://blogs.oracle.com/javamagazine/post/escape-analysis-in-the-hotspot-jit-compiler">https://blogs.oracle.com/javamagazine/post/escape-analysis-in-the-hotspot-jit-compiler</a></li>
+<li>Aleksey Shipilëv, JVM Anatomy Quark #18: Scalar Replacement — <a href="https://shipilev.net/jvm/anatomy-quarks/18-scalar-replacement/">https://shipilev.net/jvm/anatomy-quarks/18-scalar-replacement/</a></li>
+<li>Aleksey Shipilëv, JVM Anatomy Quark #19: Lock Elision — <a href="https://shipilev.net/jvm/anatomy-quarks/19-lock-elision/">https://shipilev.net/jvm/anatomy-quarks/19-lock-elision/</a></li>
+<li>Cesar Soares Lucas, "HotSpot Escape Analysis and Scalar Replacement Status" — <a href="https://cr.openjdk.org/~cslucas/escape-analysis/EscapeAnalysis.html">https://cr.openjdk.org/~cslucas/escape-analysis/EscapeAnalysis.html</a></li>
+<li>Microsoft, "Improving OpenJDK Scalar Replacement" Part 1·2 (2024) — <a href="https://devblogs.microsoft.com/java/improving-openjdk-scalar-replacement-part-1-3/">https://devblogs.microsoft.com/java/improving-openjdk-scalar-replacement-part-1-3/</a> , <a href="https://devblogs.microsoft.com/java/improving-openjdk-scalar-replacement-part-2-3/">https://devblogs.microsoft.com/java/improving-openjdk-scalar-replacement-part-2-3/</a></li>
+<li>Richard Startin, "Does Inlined Mean Streamlined? Part 1: Escape Analysis" — <a href="https://richardstartin.github.io/posts/does-inlined-mean-streamlined-part-1-escape-analysis">https://richardstartin.github.io/posts/does-inlined-mean-streamlined-part-1-escape-analysis</a></li>
+<li>Stadler, Würthinger, Mössenböck, "Partial Escape Analysis and Scalar Replacement for Java", CGO 2014 — <a href="https://ssw.jku.at/Research/Papers/Stadler14/Stadler2014-CGO-PEA.pdf">https://ssw.jku.at/Research/Papers/Stadler14/Stadler2014-CGO-PEA.pdf</a></li>
+<li>hotspot-compiler-dev, "RFC, C2 Partial Escape Analysis" (2021) — <a href="https://mail.openjdk.org/pipermail/hotspot-compiler-dev/2021-May/047536.html">https://mail.openjdk.org/pipermail/hotspot-compiler-dev/2021-May/047536.html</a></li>
+<li>hotspot-compiler-dev, "RFC: Partial Escape Analysis in HotSpot C2" (2022) — <a href="https://mail.openjdk.org/pipermail/hotspot-compiler-dev/2022-October/059829.html">https://mail.openjdk.org/pipermail/hotspot-compiler-dev/2022-October/059829.html</a></li>
+<li>c2_globals.hpp (플래그 정의) — <a href="https://builds.shipilev.net/patch-openjdk-pea/src/hotspot/share/opto/c2_globals.hpp.html">https://builds.shipilev.net/patch-openjdk-pea/src/hotspot/share/opto/c2_globals.hpp.html</a></li>
+<li>JDK-8324688, "C2: Disable ReduceAllocationMerges by default" — <a href="https://bugs.openjdk.org/browse/JDK-8324688">https://bugs.openjdk.org/browse/JDK-8324688</a></li>
+<li>hotspot-compiler-dev, "scalar replacement of arrays affected by minor changes to surrounding code" (2019) — <a href="https://mail.openjdk.org/pipermail/hotspot-compiler-dev/2019-September/035039.html">https://mail.openjdk.org/pipermail/hotspot-compiler-dev/2019-September/035039.html</a></li>
+</ol>
+<p class="hashtags">#JVM #이스케이프분석 #EscapeAnalysis #스칼라치환 #JIT컴파일러 #C2 #GraalVM #JMH #자바성능 #스프링</p>
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
