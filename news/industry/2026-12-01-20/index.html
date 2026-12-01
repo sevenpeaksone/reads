@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>아마존 트레이니엄 외부 판매, 2027년 말부터 엔비디아와 정면 승부 — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/news/industry/index.html">산업·IT/과학 뉴스</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">산업·IT 뉴스</span> <time class="date" datetime="2026-12-01">2026-12-01</time></div>
+    <h1>아마존 트레이니엄 외부 판매, 2027년 말부터 엔비디아와 정면 승부</h1>
+    <p><img alt="아마존 트레이니엄 외부 판매 계획을 알리는 대표 이미지" src="./images/industry-thumbnail.png" /></p>
+<p>아마존이 자체 AI 칩 '트레이니엄'을 AWS 밖 고객에게 직접 팔겠다는 계획이 구체화되고 있습니다.
+이번 글에서는 무엇이 공식 발표이고 무엇이 보도인지 나눠서, 이 움직임이 엔비디아와 구글, 그리고 한국 반도체에 어떤 의미인지 정리해 보겠습니다.</p>
+<p><strong>3줄 요약</strong></p>
+<ul>
+<li>앤디 재시 아마존 CEO는 10월 29일 실적 발표에서 트레이니엄을 2027년 말부터 AWS 밖에서도 공급하겠다고 공식적으로 밝혔습니다.</li>
+<li>블룸버그는 11월 29일, 아마존이 AWS가 짓지 않은 데이터센터에서 트레이니엄을 시험하며 완성형 시스템 판매를 준비 중이라고 보도했습니다.</li>
+<li>가장 큰 변수는 TSMC 3nm 생산능력입니다. 칩을 만들 물량이 모자라면 외부 판매도 늘리기 어렵습니다.</li>
+</ul>
+<hr />
+<h2>■ 무슨 일이 있었나</h2>
+<p>출발점은 블룸버그의 11월 29일(현지시간) 피처 기사입니다.
+TrendForce, 포브스, 24/7 Wall St. 등이 이 기사를 인용해 일제히 후속 보도를 냈습니다.</p>
+<p>보도 내용은 이렇습니다.
+아마존은 AWS가 직접 짓지 않은 외부 데이터센터에서 트레이니엄을 시험하고 있습니다.
+다른 회사의 네트워크 장비와도 잘 맞물리는지 점검하는 중입니다.
+판매 방식은 칩 낱개가 아니라, 꽂으면 바로 쓸 수 있는 완성형 '트레이니엄 시스템'이 먼저입니다.
+첫 출하는 2027년 말로 예상됐습니다.
+판매 전략은 AWS 영업 임원 출신 마이크 클레이빌을 다시 불러들여 맡겼다고 합니다.</p>
+<p>여기서 구분이 필요합니다.
+"2027년 말 외부 공급"이라는 시점은 회사가 직접 밝힌 내용입니다.
+재시 CEO는 3분기 실적 콜에서 고객들이 AWS 밖에서도 트레이니엄을 쓰게 해달라고 요구한다며 "2027년 말에 그렇게 할 계획"이라고 말했습니다.
+반면 완성형 시스템 판매, 외부 데이터센터 시험, 클레이빌 영입 같은 세부 사항은 블룸버그 보도로 전해진 것입니다.
+아마존이 별도 보도자료로 확인한 내용은 아닙니다.</p>
+<p><img alt="아마존 트레이니엄 외부 판매에 관한 회사 공식 발표와 언론 보도 구분 카드" src="./images/industry-body-1.png" /></p>
+<hr />
+<h2>■ 왜 중요한가: 빌려주던 칩을 '파는' 사업으로</h2>
+<p>지금까지 트레이니엄은 AWS 클라우드 안에서만 빌려 쓸 수 있었습니다.
+AWS 대변인은 지난 6월에도 "그동안 칩 직접 판매 요청은 거절해 왔다"고 말한 바 있습니다.
+예전엔 클라우드 이용료를 받는 구조였다면, 이제는 엔비디아처럼 하드웨어를 넘기고 값을 받는 구조가 더해지는 셈입니다.</p>
+<p>규모도 작지 않습니다.
+재시 CEO는 4월 주주서한에서 칩 사업을 독립 회사처럼 계산하면 연 500억 달러 수준이라고 가정했습니다.
+4월 1분기 실적 콜에서는 트레이니엄 매출 약정이 2,250억 달러를 넘었다고 밝혔습니다.
+3분기에는 그래비톤과 트레이니엄의 매출 약정이 각각 1년 새 20배 넘게 늘었다고 했습니다.
+블룸버그는 기존 칩 사업이 전년 대비 100% 이상 성장하고 있다고 전했습니다.
+제프 베이조스는 7월 인터뷰에서 칩 사업이 마켓플레이스·프라임·AWS에 이은 "다음 기둥"이 될 것이라고 말하기도 했습니다.</p>
+<p>이 흐름이 2026년 내내 단계적으로 쌓여 왔다는 점도 눈여겨볼 만합니다.
+4월 주주서한의 가능성 언급, 6월 블룸버그 인터뷰에서 드러난 협상 사실, 10월 실적 콜의 시점 공개, 11월 말의 구체적 준비 상황 보도까지 이어졌습니다.</p>
+<p><img alt="2026년 아마존 트레이니엄 외부 판매 추진 타임라인" src="./images/industry-body-2.png" /></p>
+<hr />
+<h2>■ 트레이니엄은 어떤 칩인가</h2>
+<p>트레이니엄은 아마존 자회사 안나푸르나랩스가 설계한 AI 학습·추론용 가속기입니다.
+세대별로 보면 성장 속도가 빠릅니다.</p>
+<ul>
+<li><strong>트레이니엄2(2024)</strong>: HBM3 96GB, BF16 기준 약 0.667 PFLOPS. 앤트로픽용 '프로젝트 레이니어'의 주력 칩입니다.</li>
+<li><strong>트레이니엄3(2025년 12월 정식 출시)</strong>: AWS가 "첫 3nm AI 칩"이라고 소개했습니다. 칩당 FP8 2.52 PFLOPS, HBM3E 144GB, 메모리 대역폭 4.9TB/s입니다. 서버 한 대(UltraServer)에 최대 144개를 묶어 FP8 362 PFLOPS를 냅니다. 이전 세대 서버보다 성능은 최대 4.4배, 와트당 성능은 4배라는 것이 AWS 설명입니다.</li>
+<li><strong>트레이니엄4(2027년 인도 예정)</strong>: 트레이니엄3 대비 FP4 성능 6배 이상, FP8 3배 이상, 메모리 대역폭 4배가 목표치입니다. 엔비디아의 칩 연결 기술 'NVLink Fusion'을 지원해 엔비디아 GPU 서버와 같은 랙에 들어갈 수 있게 설계됩니다. 인도 시점은 2월 아마존·오픈AI 발표에서 공식화됐습니다.</li>
+</ul>
+<p>랙 단위 FP8 성능은 엔비디아 GB300 NVL72와 비슷한 수준으로 평가됩니다.
+다만 FP4 같은 저정밀 연산에서는 엔비디아가 3배 이상 앞선다는 분석도 있습니다.</p>
+<p>가격 경쟁력에 대해서는 반도체 분석업체 세미애널리시스의 추정이 자주 인용됩니다.
+트레이니엄3 칩 초기 비용이 약 2만~2만 5,000달러로, 비교 대상인 엔비디아 GB200(약 5만 3,000달러)의 절반 이하라는 것입니다.
+그러나 운영비와 실제로 쓸 수 있는 연산량까지 따지면 격차는 약 14%로 좁혀진다고 합니다.
+어디까지나 제3자 추정치이며, 아마존이 공개한 가격은 아닙니다.</p>
+<p><img alt="트레이니엄2·3·4 세대별 사양 비교 표" src="./images/industry-body-3.png" /></p>
+<hr />
+<h2>■ 누가 쓰고 있나: 두 AI 연구소에 쏠린 수요</h2>
+<p>트레이니엄 수요는 소수 대형 고객에 집중돼 있습니다.</p>
+<p>앤트로픽이 대표적입니다.
+아마존은 2025년 10월, 트레이니엄2 약 50만 개로 구성된 '프로젝트 레이니어'가 인디애나·미시시피에서 가동을 시작했다고 발표했습니다.
+올해 4월 20일에는 두 회사가 최대 5GW 규모의 용량 계약을 맺었습니다.
+트레이니엄2부터 트레이니엄4까지가 대상이고, 앤트로픽은 향후 10년간 AWS 기술에 1,000억 달러 이상을 쓰기로 했습니다.
+아마존은 50억 달러를 즉시 투자하고 최대 200억 달러를 추가 투자할 수 있습니다.</p>
+<p>오픈AI도 합류했습니다.
+2월 27일 발표에 따르면 아마존은 오픈AI에 500억 달러를 투자하고, 오픈AI는 약 2GW의 트레이니엄 용량을 쓰기로 했습니다.
+재시 CEO는 이를 두고 "가장 큰 두 AI 연구소가 모두 트레이니엄에 크게 베팅하고 있다"고 표현했습니다.</p>
+<p>블룸버그는 AWS 데이터센터의 트레이니엄 대부분이 앤트로픽, 오픈AI, 그리고 아마존의 모델 장터 '베드록'에 쓰인다고 전했습니다.
+고객층을 넓히려 할인 등 혜택을 제공해 핀터레스트·우버·나스닥을 확보했다는 내용도 있습니다.
+양쪽 모두 아마존의 대규모 투자와 묶인 계약이라는 점은 한계로 지적됩니다.
+외부 판매는 바로 이 쏠림을 풀어 줄 수단이기도 합니다.</p>
+<p><img alt="트레이니엄 주요 고객 구조 도식(앤트로픽, 오픈AI, 베드록, 외부 데이터센터)" src="./images/industry-body-4.png" /></p>
+<hr />
+<h2>■ 배경과 쟁점: 구글 TPU가 먼저 연 길</h2>
+<p>아마존만의 움직임은 아닙니다.
+구글은 클라우드 안에서만 쓰던 TPU를 바깥으로 내보내는 데 한발 앞섰습니다.
+2025년 10월 앤트로픽과 TPU 최대 100만 개 규모 계약을 맺었습니다.
+올해 2월에는 디인포메이션이 메타가 구글 TPU를 수십억 달러 규모로 임차하기로 했으며, 자체 데이터센터용 구매도 협상 중이라고 보도했습니다.
+알파벳은 4월 TPU를 일부 고객에게 직접 공급하겠다고 밝혔습니다.</p>
+<p>시장 전망도 같은 방향을 가리킵니다.
+TrendForce는 2026년 AI 서버 출하 가운데 맞춤형 칩(ASIC) 기반이 27.8%를 차지하고, 2030년에는 40%에 육박할 것으로 내다봤습니다.
+여전히 엔비디아가 다수를 쥐고 있지만, 빅테크 자체 칩의 몫이 꾸준히 커지고 있다는 뜻입니다.</p>
+<p>엔비디아와의 관계는 단순한 적대가 아닙니다.
+이번 보도에 대한 엔비디아의 공식 논평은 확인되지 않았습니다.
+아마존은 엔비디아 GPU를 100만 개 이상 배치할 계획을 유지하고 있고, 트레이니엄4에는 엔비디아 연결 기술을 들입니다.
+경쟁하면서도 손을 잡는 구도입니다.
+마침 엔비디아는 주가가 한 달 새 약 30% 빠지고, 야후 파이낸스 보도에 따르면 S&amp;P가 11월 25일 신용등급을 부정적 관찰 대상에 올리는 등 악재가 겹친 시기여서 이번 소식이 더 주목받았습니다.</p>
+<p>소프트웨어도 쟁점입니다.
+엔비디아의 강점은 칩보다 개발 생태계 'CUDA'에 있다는 평가가 많습니다.
+아마존은 기존 PyTorch 코드를 고치지 않고 트레이니엄에서 돌리는 'TorchNeuron'을 오픈소스로 공개했습니다.
+11월 23일에는 이스라엘 스타트업 디카트의 최적화 소프트웨어와 인력을 확보하는 계약을 맺었는데, 블룸버그는 약 75억 달러 규모라고 보도했습니다.</p>
+<hr />
+<h2>■ 한국 반도체에는 어떤 의미인가</h2>
+<p>트레이니엄도 결국 고대역폭메모리(HBM)를 대량으로 씁니다.
+트레이니엄3는 칩 하나에 HBM3E 네 개, 총 144GB를 얹습니다.
+트레이니엄2의 96GB보다 약 50% 늘었고, 트레이니엄4는 대역폭을 다시 4배 키우는 것이 목표입니다.</p>
+<p>국내 보도에 따르면 SK하이닉스는 엔비디아·구글·아마존 등 맞춤형 칩용 HBM 시장을 먼저 선점해 왔습니다.
+삼성전자는 구글과 HBM4 공급 계약을 맺은 것으로 알려졌습니다.
+다만 트레이니엄에 어느 회사 HBM이 얼마나 들어가는지는 공식적으로 확인되지 않았습니다.</p>
+<p>외부 판매가 본격화하면 트레이니엄 물량 자체가 늘어 HBM 수요에는 우호적입니다.
+엔비디아 GPU든 빅테크 자체 칩이든 HBM이 필요하다는 점에서, 고객이 다변화될수록 메모리 업체의 협상력은 커질 수 있습니다.
+한편 재시 CEO는 메모리 부족에 따른 부품 가격 상승을 부담 요인으로 인정했습니다.
+수요와 단가가 함께 오르는 국면이 이어질 가능성이 큽니다.</p>
+<hr />
+<h2>■ 리스크: 칩을 만들 '자리'가 부족하다</h2>
+<p>가장 큰 걸림돌은 생산능력입니다.
+대만 경제일보를 인용한 TrendForce에 따르면 아마존 맞춤형 AI 칩 대부분은 TSMC 3nm 공정에서 만들어집니다.
+엔비디아도 같은 TSMC에 칩을 맡깁니다.
+칩 총괄 피터 드산티스는 외부 판매 확대가 TSMC에서 얼마나 물량을 배정받느냐에 달렸다고 말했습니다.</p>
+<p>두 번째는 자기 잠식 문제입니다.
+재시 CEO는 희소한 칩을 외부 구매자와 AWS 사이에 어떻게 나눌지 매년 평가하겠다고 했습니다.
+트레이니엄은 출시하자마자 거의 매진되는 상황이라, 외부에 팔수록 AWS 대기 고객이 길어질 수 있습니다.
+드산티스는 6월 "AI 분야에는 아직 채워지지 않은 수요가 너무 많다"며 이런 우려를 일축했습니다.</p>
+<p>세 번째는 고객 집중입니다.
+주요 고객이 투자와 묶여 있고, 앤트로픽과 오픈AI는 자체 칩도 개발 중입니다.
+앤트로픽은 구글 TPU 쪽에서도 대규모 용량을 확보해 두었습니다.</p>
+<p><img alt="트레이니엄 외부 판매의 네 가지 리스크 카드" src="./images/industry-body-5.png" /></p>
+<hr />
+<h2>■ 앞으로의 전망: re:Invent에서 확인할 것들</h2>
+<p>AWS 연례 행사 re:Invent 2026이 11월 30일부터 12월 4일까지 라스베이거스에서 열리고 있습니다.
+맷 가먼 AWS CEO의 기조연설은 현지시간 12월 1일, 한국 시간으로 2일 새벽입니다.
+드산티스와 샘 올트먼 오픈AI CEO가 함께 무대에 오를 예정입니다.</p>
+<p>시장이 지켜보는 것은 세 가지입니다.
+외부 고객의 실명, 가격, 그리고 확정된 출하 일정입니다.
+이 중 하나라도 나오지 않으면 '외부 판매'는 당분간 계획 단계에 머물 것이라는 시각도 있습니다.
+트레이니엄3의 대규모 배치 현황과 트레이니엄4의 세부 사양이 공개될지도 관심사입니다.</p>
+<p>※ 이 글에 언급된 주가와 실적 수치는 사실 전달을 위한 것이며, 특정 종목의 매수·매도를 권유하는 것이 아닙니다.</p>
+<hr />
+<p>정리하면 이렇습니다.
+아마존은 지금 클라우드 회사이면서 동시에 칩 회사가 되려 하고 있습니다.
+"칩을 빌려주던 회사가 칩을 파는 회사로" — 이 전환이 성공할지는 기술보다 TSMC의 생산 라인과 고객의 선택에 달려 있습니다.
+엔비디아의 독주가 흔들리느냐고 물으신다면, 2027년 말 첫 출하 소식이 그 답의 첫 단서가 될 것이라고 답하겠습니다.</p>
+<hr />
+<h2>참고자료</h2>
+<ul>
+<li><a href="https://www.bloomberg.com/news/features/2026-11-29/amazon-s-ai-chip-ambitions-set-it-on-a-course-to-compete-with-nvidia">Bloomberg — Amazon's AI Chip Ambitions Set It on a Course to Compete With Nvidia (2026-11-29)</a></li>
+<li><a href="https://www.trendforce.com/news/2026/11/30/news-amazon-reportedly-pushes-direct-ai-chip-sales-to-rival-nvidia-tsmc-3nm-capacity-could-pose-a-challenge/">TrendForce — Amazon Reportedly Pushes Direct AI Chip Sales to Rival NVIDIA; TSMC 3nm Capacity Could Pose a Challenge (2026-11-30)</a></li>
+<li><a href="https://www.forbes.com/sites/jonmarkman/2026/11/30/amazon-takes-on-nvidia-with-plans-to-sell-trainium-ai-chips-outside-aws/">Forbes — Amazon Takes Aim At Nvidia As Trainium Chips Expand Beyond AWS (2026-11-30)</a></li>
+<li><a href="https://247wallst.com/investing/2026/11/30/amazon-is-coming-for-nvidias-customers-with-its-own-trainium-ai-chips/">24/7 Wall St. — Amazon Is Coming for Nvidia's Customers With Its Own Trainium AI Chips (2026-11-30)</a></li>
+<li><a href="https://finance.yahoo.com/technology/ai/articles/jeff-bezos-reportedly-sees-amazon-151043123.html">Yahoo Finance — Jeff Bezos Reportedly Sees Amazon's AI Chips Becoming Its Fourth Pillar (2026-11-30)</a></li>
+<li><a href="https://dataconomy.com/2026/11/30/amazon-plans-to-sell-trainium-ai-chips-externally-by-late/">Dataconomy — Amazon Plans To Sell Trainium AI Chips Externally By Late 2027 (2026-11-30)</a></li>
+<li><a href="https://news.sulat.com/2026/12/01/amazon-trainium4/">Sulat AI &amp; Tech News — Amazon's Trainium4 chip is due to start delivery in 2027 (2026-12-01)</a></li>
+<li><a href="https://www.aboutamazon.com/news/company-news/amazon-custom-chips-demand-q3-2026-earnings">About Amazon — Q3 2026 custom chips demand (2026-10-30)</a></li>
+<li><a href="https://biz.sbs.co.kr/amp/article/20000343197">SBS Biz — 아마존, 자체칩 '트레이니엄' 외부에 판매…엔비디아에 도전장 (2026-10-30)</a></li>
+<li><a href="https://techcrunch.com/2026/06/18/amazon-hopes-to-challenge-nvidia-more-directly-by-selling-its-ai-chips">TechCrunch — Amazon hopes to challenge Nvidia more directly by selling its AI chips (2026-06-18)</a></li>
+<li><a href="https://www.hankyung.com/article/202606195611Y">한국경제(연합뉴스) — 아마존, AI 칩 외부 판매 추진…엔비디아 아성 도전 (2026-06-19)</a></li>
+<li><a href="https://openai.com/index/amazon-partnership/">OpenAI — Amazon partnership (2026-02-27)</a></li>
+<li><a href="https://www.anthropic.com/news/anthropic-amazon-compute">Anthropic — Anthropic and Amazon compute (2026-04-20)</a></li>
+<li><a href="https://aws.amazon.com/about-aws/whats-new/2025/12/amazon-ec2-trn3-ultraservers">AWS — Announcing Amazon EC2 Trn3 UltraServers (2025-12-02)</a></li>
+<li><a href="https://www.theregister.com/2025/12/02/amazon_nvidia_trainium/">The Register — Amazon primed to fuse Nvidia's NVLink into 4th-gen Trainium (2025-12-02)</a></li>
+<li><a href="https://www.tomshardware.com/tech-industry/artificial-intelligence/amazon-launches-trainium3-ai-accelerator-competing-directly-against-blackwell-ultra-in-fp8-performance-new-trn3-gen2-ultraserver-takes-vertical-scaling-notes-from-nvidias-playbook">Tom's Hardware — Amazon launches Trainium3 AI accelerator (2025-12)</a></li>
+<li><a href="https://www.aboutamazon.com/news/aws/aws-project-rainier-ai-trainium-chips-compute-cluster">About Amazon — Project Rainier (2025-10-29)</a></li>
+<li><a href="https://siliconangle.com/2026/02/26/google-meta-reportedly-strike-new-multibillion-dollar-ai-chip-deal/">SiliconANGLE — Google, Meta reportedly strike new multibillion-dollar AI chip deal (2026-02-26)</a></li>
+<li><a href="https://www.trendforce.com/presscenter/news/20260318-12976.html">TrendForce 보도자료 — AI 서버 출하 전망 (2026-03-18)</a></li>
+<li><a href="https://mobile.newsis.com/view/NISX20251204_0003429146">뉴시스 — 구글 이어 아마존, 내년엔 MS…HBM 큰 장 섰다 (2025-12-05)</a></li>
+</ul>
+<p class="hashtags">#아마존 #트레이니엄 #AWS #엔비디아 #AI반도체 #구글TPU #reInvent2026 #HBM #TSMC #산업IT뉴스</p>
+
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
