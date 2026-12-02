@@ -187,7 +187,7 @@ def brand_hero(eyebrow, title_html, description, section="home", action="읽을�
     visual = (f'    <figure class="reads-editorial-inline"><img src="{BASE_URL}/assets/{artwork[0]}" '
               f'alt="{artwork[1]}" width="{artwork[2]}" height="{artwork[3]}" decoding="async"></figure>\n') if artwork else ""
     return (f'  <header class="reads-heading" data-section="{section}">\n'
-            f'    <div class="reads-heading-copy"><h1>{html.escape(title)}</h1><p>{html.escape(description)}</p>'
+            f'    <div class="reads-heading-copy"><h1>{html.escape(title)}</h1>'
             f'<a class="reads-index-link" href="#reading">{html.escape(action)}</a></div>\n'
             + visual +
             '  </header>\n')
@@ -533,7 +533,7 @@ def latest_cards(data, base_prefix, id_prefix, n):
 # ---------------------------------------------------------------- 블로그 메인(/posts/index.html)
 os.makedirs(os.path.join(SITE, "posts"), exist_ok=True)
 blog_body = (topnav_html("blog") +
-             brand_hero("BLOG", "호기심을 넘어,<br>깊이 있는 생각으로.", "익숙한 주제를 깊이, 새로운 관점을 넓게.", "blog", "블로그 읽기") +
+             brand_hero("BLOG", "호기심을 넘어,<br>깊이 있는 생각으로.", "", "blog", "블로그 읽기") +
              '  <main id="reading">\n'
              + SEARCH_WRAP +
              '    <div id="page-content">\n'
@@ -752,7 +752,7 @@ if not news_sections:
                      '곧 매일 업데이트됩니다.</p>\n')
 
 news_home_body = (topnav_html("news") +
-                  brand_hero("NEWS", "오늘의 흐름을,<br>더 넓은 시선으로.", "오늘의 이슈를 맥락과 함께 읽습니다.", "news", "뉴스 읽기") +
+                  brand_hero("NEWS", "오늘의 흐름을,<br>더 넓은 시선으로.", "", "news", "뉴스 읽기") +
                   '  <main id="reading">\n'
                   + SEARCH_WRAP +
                   f'    <div id="page-content">\n'
@@ -819,7 +819,7 @@ root_blog_block = (
        else '      <p style="color:var(--muted)">준비 중입니다.</p>\n')
     + '    </section>\n')
 root_body = (topnav_html() +
-             brand_hero("NEWS & STORIES", "오늘을 읽고,<br>생각을 넓히다.", "뉴스와 깊이 있는 이야기, 한곳에서.") +
+             brand_hero("NEWS & STORIES", "오늘을 읽고,<br>생각을 넓히다.", "") +
              '  <main id="reading">\n'
              + SEARCH_WRAP +
              f'    <div id="page-content">\n{root_news_block}{root_blog_block}    </div>\n'

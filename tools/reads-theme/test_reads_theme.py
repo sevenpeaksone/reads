@@ -114,6 +114,11 @@ class ReadsThemeTests(unittest.TestCase):
                 self.assertIn('/reads/assets/7peaks-wordmark-light.svg', result)
                 self.assertLess(result.index('id="reads-theme-init"'), result.index('id="reads-theme"'))
                 self.assertIn('/reads/assets/reads-theme.js?v=light-v9', result)
+                if relative != 'favorites.html':
+                    heading = result.split('<header class="reads-heading"', 1)[1].split('</header>', 1)[0]
+                    self.assertNotIn('<p>', heading)
+                    self.assertIn('<h1>', heading)
+                    self.assertIn('href="#reading"', heading)
             self.assertEqual(len(json.loads((site / 'search.json').read_text())), 2)
             self.assertEqual((site / 'assets/reads-theme.css').read_bytes(),
                              (THEME_DIR / 'reads_theme.css').read_bytes())
