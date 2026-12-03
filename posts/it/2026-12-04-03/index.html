@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DNSSEC 원리 — 서명 체인은 어떻게 DNS 위조와 캐시 포이즈닝을 막을까 — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-04">2026-12-04</time></div>
+    <h1>DNSSEC 원리 — 서명 체인은 어떻게 DNS 위조와 캐시 포이즈닝을 막을까</h1>
+    <p><img alt="DNSSEC 원리 대표 이미지 — 루트에서 example.kr까지 이어지는 서명 체인" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 DNSSEC의 원리를 정리해 보겠습니다.
+DNS가 어떻게 이름을 주소로 바꾸는지는 지난 'DNS 작동 원리' 글에서 다뤘으니, 여기서는 그 답을 '믿어도 되는지' 확인하는 장치에 집중합니다.</p>
+<p>먼저 요점부터 드리겠습니다.</p>
+<ul>
+<li>원래 DNS 응답에는 진위를 증명하는 수단이 없어, 16비트 ID만 맞히면 가짜 답을 끼워 넣을 수 있었습니다.</li>
+<li>DNSSEC은 모든 응답에 전자서명을 붙이고, 그 서명 키를 부모 존이 다시 보증하는 방식으로 루트까지 이어지는 신뢰 사슬을 만듭니다.</li>
+<li>다만 DNSSEC은 내용을 숨기지 않습니다. 기밀성은 DoH·DoT의 몫이고, 잘못 운영하면 오히려 접속 장애를 부릅니다.</li>
+</ul>
+<hr />
+<h2>■ 원래 DNS는 왜 쉽게 속았을까</h2>
+<p>DNS 질의와 응답은 주로 UDP로 오갑니다.
+연결을 맺지 않는 방식이라, 리졸버는 돌아온 답이 정말 자기가 물어본 서버에서 왔는지 확인하기 어렵습니다.</p>
+<p>구분 수단은 질의마다 붙는 16비트 트랜잭션 ID 정도였습니다.
+미국 CERT/CC의 2008년 취약점 공지(VU#800113)에 따르면, 난수를 제대로 써도 공격자는 평균 약 3만 2,768번 시도로 이 ID를 맞힐 수 있습니다.
+게다가 당시 상당수 구현은 모든 질의를 같은 소스 포트에서 보냈습니다.
+포트를 알고 있으니 공격자는 ID만 맞히면 되는 셈이었습니다.</p>
+<p>가짜 답이 진짜보다 먼저 도착하면 리졸버는 그것을 캐시에 저장합니다.
+이후 TTL이 끝날 때까지 같은 리졸버를 쓰는 모든 사용자가 엉뚱한 주소로 안내됩니다.
+이것이 캐시 포이즈닝입니다.</p>
+<hr />
+<h2>■ 2008년 카민스키 공격이 바꾼 것</h2>
+<p>예전에는 이런 공격이 어렵다고 여겼습니다.
+정상 답이 한 번 캐시에 들어가면 TTL 동안은 다시 묻지 않으니, 공격자에게 주어지는 기회가 드물었기 때문입니다.</p>
+<p>보안 연구자 댄 카민스키는 이 전제를 깼습니다.
+보안업체 Matasano의 해설에 따르면 방법은 이렇습니다.
+리졸버가 aaaaa.victim.com, aaaab.victim.com처럼 존재하지 않는 이름을 계속 묻게 만듭니다.
+이름이 매번 새로우니 캐시에 없고, 질의마다 새 '경주'가 열립니다.
+그리고 위조 응답의 추가 정보 칸에 www.victim.com의 가짜 주소를 함께 실어 보냅니다.
+같은 도메인 영역의 정보라 리졸버가 받아들이고, 결국 진짜 목표 이름이 오염됩니다.
+해설은 빠른 회선이라면 10초 안쪽에도 가능하다고 묘사했습니다.</p>
+<p><img alt="카민스키 공격 4단계 흐름: 없는 이름 질의 유도, 위조 응답 대량 발송, 16비트 ID 일치, 실제 이름 캐시 오염" src="./images/body-1.png" /></p>
+<p>2008년 7월 8일 CERT/CC는 공지를 내고 여러 벤더가 동시에 패치를 배포했습니다.
+핵심은 소스 포트 무작위화였습니다.
+포트까지 맞혀야 하니 최대 약 16비트의 무작위성이 더해지고, Cloudflare의 표현을 빌리면 추측 공간이 "수만에서 10억 이상"으로 커졌습니다.</p>
+<p>그러나 이것은 확률을 낮추는 처방이었습니다.
+CERT 공지도 이런 완화책만으로는 캐시 포이즈닝을 완전히 막을 수 없고, DNSSEC 같은 프로토콜 차원의 변화가 필요하다고 적었습니다.
+실제로 2020년 공개된 SAD DNS 공격은 ICMP 응답의 부수 정보로 열린 포트를 추론해, 추측 공간을 약 2의 32제곱에서 2의 17제곱 수준으로 다시 줄였습니다.
+숫자 맞히기 게임으로는 끝이 나지 않는다는 뜻입니다.</p>
+<hr />
+<h2>■ DNSSEC의 발상: 답에 서명을 붙인다</h2>
+<p>DNSSEC은 질문을 바꿉니다.
+'누가 먼저 도착했나'가 아니라 '이 데이터에 정당한 서명이 있나'를 따집니다.</p>
+<p>국제 표준 RFC 4033은 DNSSEC이 주는 것을 세 가지로 정리합니다.
+데이터 출처 인증, 데이터 무결성, 그리고 '없다'는 답에 대한 인증된 증명입니다.
+공격자가 ID와 포트를 모두 맞혀도, 존 소유자의 개인키 없이는 유효한 서명을 만들 수 없습니다.
+검증하는 리졸버는 서명이 맞지 않는 답을 버립니다.</p>
+<p>이를 위해 몇 가지 레코드가 추가됐습니다.</p>
+<ul>
+<li><strong>RRset</strong>: 같은 이름, 같은 타입의 레코드 묶음입니다. 서명은 레코드 하나가 아니라 이 묶음 단위로 붙습니다.</li>
+<li><strong>RRSIG</strong>: RRset에 대한 전자서명입니다. 서명 시작 시각과 만료 시각이 들어 있어, 그 기간 밖이면 무효입니다.</li>
+<li><strong>DNSKEY</strong>: 서명을 검증할 공개키를 공개하는 레코드입니다.</li>
+<li><strong>DS(Delegation Signer)</strong>: 부모 존에 놓이는, 자식 존 키의 해시입니다. 부모가 자식의 키를 보증하는 연결 고리입니다.</li>
+<li><strong>NSEC / NSEC3</strong>: "그런 이름은 없다"는 답을 서명으로 증명합니다.</li>
+</ul>
+<p><img alt="DNSSEC 핵심 레코드 RRSIG, DNSKEY, DS, NSEC·NSEC3와 ZSK·KSK의 역할 카드" src="./images/body-2.png" /></p>
+<p>키는 보통 두 종류로 나눠 씁니다.
+ZSK(존 서명 키)는 존 안의 일반 레코드들에 서명합니다.
+KSK(키 서명 키)는 DNSKEY 묶음, 즉 ZSK 공개키에 서명합니다.</p>
+<p>굳이 둘로 나누는 이유는 교체 비용 때문입니다.
+Cloudflare 설명에 따르면 KSK를 바꾸려면 부모 존의 DS까지 바꾸는 여러 단계를 거쳐야 합니다.
+반면 ZSK는 존 안에서 끝나므로 자주 바꿀 수 있습니다.
+자주 쓰는 키는 가볍게, 무거운 보증은 드물게 — 금고 열쇠와 출입증을 나눠 관리하는 것과 비슷합니다.</p>
+<p>미국 국립표준기술연구소(NIST)가 2026년 3월 낸 보안 DNS 배포 지침(SP 800-81 Rev.3)은 실무 기준도 제시합니다.
+KSK 개인키는 하드웨어 보안 모듈(HSM)에 두는 것을 고려하고, 서명 키 수명은 최대 1~3년, 알고리즘은 키와 서명이 작은 ECDSA 계열을 RSA보다 선호하라고 권합니다.</p>
+<hr />
+<h2>■ 신뢰 사슬: 루트에서 내 도메인까지</h2>
+<p>서명만으로는 부족합니다.
+공격자가 자기 키로 서명한 가짜 DNSKEY를 함께 보내면 어떻게 될까요.
+그래서 'DNSKEY 자체를 누가 보증하나'라는 질문이 남습니다.</p>
+<p>답은 부모 존입니다.
+example.kr의 KSK 해시는 .kr 존에 DS 레코드로 올라가 있고, 그 DS는 .kr의 키로 서명됩니다.
+.kr의 KSK 해시는 다시 루트 존에 DS로 있고, 루트 키로 서명됩니다.
+RFC 4033은 이를 "각 고리가 다음 고리를 보증하는" 인증 체인이라고 부릅니다.</p>
+<p><img alt="DNSSEC 신뢰 사슬 다이어그램: 루트 신뢰 앵커에서 .kr과 example.kr을 거쳐 A 레코드 서명 검증까지" src="./images/body-3.png" /></p>
+<p>검증 리졸버가 www.example.kr을 확인하는 과정은 대략 이렇습니다.</p>
+<ol>
+<li>미리 설정된 루트 KSK(신뢰 앵커)로 루트의 DNSKEY 묶음을 검증합니다.</li>
+<li>루트 존에 있는 .kr의 DS 레코드와 그 서명을 확인합니다.</li>
+<li>.kr의 DNSKEY를 받아, 그 해시가 DS와 일치하는지 봅니다.</li>
+<li>같은 방식으로 .kr 존의 example.kr DS, example.kr의 DNSKEY를 차례로 확인합니다.</li>
+<li>마지막으로 www.example.kr A 레코드의 RRSIG를 example.kr의 ZSK로 검증합니다.</li>
+</ol>
+<p>RFC 4035는 결과를 네 상태로 나눕니다.
+사슬이 온전하면 Secure, 애초에 서명 사슬이 없음이 확인되면 Insecure, 사슬이 있어야 하는데 서명이 틀리거나 빠졌으면 Bogus, 판단할 수 없으면 Indeterminate입니다.
+Secure면 응답에 AD(진정한 데이터) 비트가 켜지고, Bogus면 리졸버는 보통 SERVFAIL을 돌려줍니다.</p>
+<p>여기서 하나 짚어둘 점이 있습니다.
+부모에 DS가 없는 도메인은 Insecure로, 서명 없이도 정상 해석됩니다.
+DNSSEC을 적용하지 않은 도메인은 보호를 받지 못할 뿐, 접속이 끊기지는 않는다는 뜻입니다.</p>
+<hr />
+<h2>■ "없다"를 증명하는 법, 그리고 존 열거 문제</h2>
+<p>존재하지 않는 이름에 대한 답도 위조될 수 있습니다.
+진짜 사이트를 "없는 주소"로 만들어 버리는 공격이 가능하니까요.
+그런데 존재하지 않는 모든 이름에 미리 서명해 둘 수는 없습니다.</p>
+<p>NSEC는 이 문제를 정렬로 풉니다.
+존 안의 이름을 알파벳순으로 세우고, "apple 다음 존재하는 이름은 cherry"라는 레코드에 서명합니다.
+banana를 물으면 이 레코드가 '그 사이엔 아무것도 없다'는 증거가 됩니다.</p>
+<p>부작용이 있습니다.
+'다음 이름'을 계속 따라가면 존에 있는 이름 전부를 목록으로 뽑을 수 있습니다.
+이를 존 열거(zone walking)라고 합니다.
+내부용 호스트 이름까지 드러날 수 있어 꺼리는 운영자가 많았습니다.</p>
+<p>그래서 나온 것이 NSEC3(RFC 5155)입니다.
+이름 대신 이름의 해시값을 정렬해 사슬을 만듭니다.
+하지만 2022년 지침 RFC 9276은 한계를 분명히 적습니다.
+www, mail, login처럼 흔한 이름은 사전 대입으로 쉽게 복원된다는 것입니다.
+해시 반복 횟수를 늘려도 "비용은 커지고 효과는 줄어든다"며, 추가 반복 0회와 빈 솔트를 권고합니다.
+NIST도 정책상 꼭 필요하지 않다면 NSEC가 더 신중한 선택이라고 봅니다.
+NSEC3는 존 열거를 '어렵게' 할 뿐, '불가능하게' 하지는 못합니다.</p>
+<hr />
+<h2>■ 루트의 열쇠: 2010년 서명과 두 번의 키 교체</h2>
+<p>사슬의 맨 위, 루트 존에는 부모가 없습니다.
+그래서 루트의 KSK는 리졸버 소프트웨어에 '신뢰 앵커'로 직접 들어갑니다.
+이 키를 만들고 쓰는 과정은 공개·감사되는 '키 서명 의식'으로 진행됩니다.</p>
+<p>IANA 기록에 따르면 루트 서명은 신중하게 단계를 밟았습니다.
+2010년 1월부터 5월까지 13개 루트 서버가 차례로 '일부러 검증할 수 없게 만든' 시험용 서명 존(DURZ)을 먼저 배포했습니다.
+6월과 7월 두 차례 키 의식을 거친 뒤, 2010년 7월 15일 검증 가능한 정식 서명 루트 존과 신뢰 앵커가 공개됐습니다.</p>
+<p>첫 키 교체는 진통을 겪었습니다.
+2017년 10월 예정이던 교체는 루트 서버에서 관찰된 혼란스러운 신호 때문에 1년 미뤄졌고, 2018년 10월 11일에야 KSK-2010이 KSK-2017로 바뀌었습니다.
+ICANN은 실제 피해가 예상보다 훨씬 적었다고 정리했습니다.</p>
+<p>두 번째 교체는 올해 있었습니다.
+새 키 KSK-2024(키 태그 38696)는 2025년 1월 루트 존에 처음 실려 기존 키와 나란히 공개됐습니다.
+리졸버는 RFC 5011 규칙에 따라 새 키를 30일간 지켜본 뒤 자동으로 신뢰 목록에 넣습니다.
+그리고 2026년 10월 11일(UTC)부터 루트는 KSK-2024로만 서명하기 시작했습니다.</p>
+<p><img alt="루트 KSK 연표: 2008 카민스키 공격, 2010 루트 서명, 2018 첫 롤오버, 2026 두 번째 롤오버, 2027 KSK-2017 폐기 예정" src="./images/body-4.png" /></p>
+<p>한국인터넷진흥원(KISA)은 교체를 앞둔 9월, 새 키를 반영하지 않은 캐시 DNS 서버는 교체 후 48시간 안에 모든 도메인 해석에 실패할 수 있다며 점검을 요청했습니다.
+자동 갱신 기능이 없는 PowerDNS는 새 키가 포함된 5.2.0 이상인지 확인하라는 안내도 했습니다.</p>
+<p>결과는 무난했습니다.
+APNIC의 측정에 따르면 전 세계 DNSSEC 검증 비율은 교체 전 39.7%, 교체 후 40.6%로 오히려 조금 올랐습니다.
+다만 고르지는 않았습니다.
+브라질은 54%에서 50%로 떨어졌고, 표본 1만 3,538개 네트워크 가운데 58곳은 검증 비율이 절반 넘게 줄었습니다.
+옛 키 KSK-2017은 2027년 1월 공식 폐기될 예정입니다.</p>
+<hr />
+<h2>■ DNSSEC이 하지 않는 일: DoH·DoT와의 구분</h2>
+<p>DNSSEC을 '암호화된 DNS'로 오해하는 경우가 많습니다.
+RFC 4033은 분명히 적습니다.
+"의도적인 설계 선택으로, DNSSEC은 기밀성을 제공하지 않는다."
+서비스 거부 공격도 막지 못합니다.</p>
+<p>DNSSEC이 적용돼도 질의와 응답은 그대로 평문으로 오갑니다.
+같은 망의 누군가는 여러분이 어떤 사이트를 찾는지 볼 수 있습니다.
+이를 가리는 것이 DNS over HTTPS(DoH, RFC 8484)와 DNS over TLS(DoT, RFC 7858)입니다.</p>
+<p><img alt="DNSSEC과 DoH·DoT 비교 표: 보호 대상, 보장 기능, 캐시 포이즈닝과 도청 대응, 표준과 포트" src="./images/body-5.png" /></p>
+<p>둘은 보호하는 대상이 다릅니다.
+DoH·DoT는 '파이프'를, DNSSEC은 '내용물'을 지킵니다.
+암호화된 통로라도 그 끝의 리졸버가 거짓을 말하면 막을 수 없습니다.
+반대로 DNSSEC은 내용이 위조되지 않았음을 증명하지만, 누가 엿보는 것은 막지 못합니다.
+RFC 8484도 두 프로토콜은 "서로 독립적이고 완전히 호환되며, 각자 다른 문제를 푼다"고 적었습니다.
+함께 쓰는 것이 맞습니다.</p>
+<hr />
+<h2>■ 얼마나 쓰이고, 어디서 넘어졌나</h2>
+<p>현실의 숫자는 엇갈립니다.
+검증 쪽은 꽤 올라와 있습니다. 앞서 본 것처럼 전 세계 사용자의 약 40%가 검증 리졸버를 거칩니다.
+서명 쪽은 더딥니다.
+보안업체 Whisper의 2025년 12월 집계로 일반 최상위 도메인의 서명 비율은 4.7%, .com도 4.7%에 그쳤습니다.
+반면 네덜란드 .nl은 약 62%가 서명돼 있습니다.</p>
+<p>더 눈에 띄는 것은 대형 서비스입니다.
+.nl 레지스트리 SIDN은 2025년 1월, google.com·youtube.com·amazon.com·microsoft.com·chatgpt.com 등 가장 많이 방문되는 도메인 15곳 모두 DNSSEC을 적용하지 않았다고 지적했습니다.
+운영 부담과 장애 시 평판 손실이 얻는 보안 이익보다 크다고 판단한다는 분석입니다.</p>
+<p>한국은 비교적 일찍 움직였습니다.
+KISA 발표 자료에 따르면 2011년 6월 go.kr에 먼저 서명했고, 같은 해 가을 .kr 존에 서명했습니다.
+이후 등록 도메인의 약 80%가 속한 co.kr(2012년 3월)과 .한국(2012년)이 뒤따랐습니다.
+현재 IANA 기록에서도 .kr 위임은 DNSSEC으로 보호되며, 알고리즘 13(ECDSA P-256)을 씁니다.
+다만 .kr 아래 개별 도메인의 서명 비율이나 국내 검증 비율의 최신 공식 수치는 이번에 확인하지 못했습니다.
+2015년 국내 논문은 관리의 어려움 때문에 적용이 "미비한 편"이라고 평가했습니다.</p>
+<p>운영 실패 사례는 DNSSEC의 양면을 보여줍니다.</p>
+<ul>
+<li><strong>Slack (2021년 9월)</strong>: 세 번째 적용 시도 중, 클라우드 DNS의 NSEC 응답 버그로 일부 리졸버가 정상 주소까지 "없다"고 캐시했습니다. 급히 DS를 지우고 서명을 되돌리자, 이미 캐시된 DS 때문에 오히려 SERVFAIL이 늘었습니다. 장애는 24시간 이어졌습니다.</li>
+<li><strong>.ru (2024년 1월)</strong>: 레지스트리 서명 오류로 몇 시간 동안 검증 리졸버 사용자에게 러시아 도메인 전체가 열리지 않았습니다. 검증하지 않는 리졸버 사용자는 정상이었습니다.</li>
+<li><strong>.de (2026년 5월)</strong>: 독일 레지스트리 DENIC의 정기 키 교체 중, 자체 교체 프로그램이 HSM마다 서로 다른 키를 만들면서도 같은 키 태그를 붙였습니다. 서명의 약 3분의 1만 유효했고, DNSSEC을 쓰지 않는 .de 도메인까지 약 3시간 동안 크게 영향을 받았습니다. 시험 환경에 HSM이 1대뿐이라 결함 경로가 검증되지 않았고, 검증 도구 3개가 오류를 감지했지만 알림이 제대로 처리되지 않았습니다.</li>
+</ul>
+<p>.de 사고 때 Cloudflare는 공용 리졸버 1.1.1.1에서 .de의 검증을 일시적으로 껐습니다.
+접속은 살렸지만, 그 시간만큼 위조 방어를 내려놓은 선택이었다고 스스로 밝혔습니다.
+보안 장치가 스스로 가용성 위험이 되는 순간입니다.</p>
+<hr />
+<h2>■ 보안관제(SIEM) 관점에서 볼 것들</h2>
+<p>관제 실무에서 DNSSEC은 '켜두면 끝'인 기능이 아닙니다.
+몇 가지를 권합니다.</p>
+<p>첫째, SERVFAIL을 이유와 함께 모으시길 권합니다.
+RFC 8914의 확장 DNS 오류(EDE)는 실패 원인을 코드로 알려줍니다.
+6은 검증 실패(Bogus), 7은 서명 만료, 9는 DNSKEY 누락, 10은 서명 누락입니다.
+RFC 4035의 정의상 Bogus는 공격일 수도, 설정 오류일 수도 있습니다.
+특정 도메인에 이 코드가 몰리면 둘 다 의심해 보는 것이 안전합니다.</p>
+<p>둘째, 서명 만료와 키 교체 일정을 이벤트로 관리하실 만합니다.
+RRSIG에는 만료 시각이 있습니다. 자사 존의 서명이 언제 끝나는지 미리 경보를 걸 수 있습니다.
+루트 KSK 교체처럼 예고된 날에는 해석 실패율을 따로 지켜보는 것이 좋습니다.</p>
+<p>셋째, '검증 해제'를 보안 이벤트로 기록해야 합니다.
+장애 대응으로 특정 도메인의 검증을 끄면 그 기간엔 위조에 다시 노출됩니다.
+누가, 언제, 얼마나 껐는지 남겨야 사후 분석이 가능합니다.</p>
+<p>넷째, 암호화 DNS의 사각지대를 점검해 보시면 좋겠습니다.
+NIST 지침은 암호화 DNS를 쓰되, 애플리케이션이 로깅과 통제를 맡은 사내 리졸버를 우회하지 않게 하라고 권합니다.
+DNS 질의·응답 로그는 다른 시스템 로그와 연계해 침해 대응에 쓰라고도 적었습니다.</p>
+<p><img alt="보안관제 SIEM 관점 DNSSEC 체크포인트 4가지: EDE 코드 수집, 서명 만료 경보, 검증 해제 기록, 암호화 DNS 우회 점검" src="./images/body-6.png" /></p>
+<p>.de 사례가 주는 교훈도 여기에 닿습니다.
+감지 도구는 제때 울렸지만, 경보를 받아 처리하는 과정이 작동하지 않았습니다.
+경보 파이프라인 자체도 관제 대상이라는 뜻입니다.</p>
+<hr />
+<p>정리하면 이렇습니다.
+원래 DNS는 '먼저 도착한 답'을 믿었고, 방어는 그 경주를 어렵게 만드는 데 머물렀습니다.
+DNSSEC은 루트에서 시작하는 서명 사슬로 '증명된 답'만 믿게 바꿨습니다.</p>
+<p>물론 완벽하지 않습니다.
+내용을 숨겨주지 않고, 서명이 일상적인 도메인은 여전히 소수이며, 작은 운영 실수가 나라 단위 장애로 번지기도 합니다.
+그래도 방향은 분명하다고 생각합니다.</p>
+<p>"빠른 답이 아니라 증명된 답을 믿는다."</p>
+<p>DNSSEC이 결국 해낼 수 있느냐고 물으신다면, 기술보다 그것을 다루는 사람들의 꼼꼼함에 달려 있다고 답하겠습니다.</p>
+<p class="hashtags">#DNSSEC #DNS보안 #캐시포이즈닝 #카민스키공격 #신뢰사슬 #KSK롤오버 #NSEC3 #DoH #보안관제</p>
+
+<hr />
+<h2>참고자료</h2>
+<ol>
+<li>Matasano, "Reliable DNS Forgery in 2008: Kaminsky's Discovery" — <a target="_blank" rel="noopener" href="https://people.eecs.berkeley.edu/~daw/teaching/cs261-f08/reading/matasano-kaminsky-dns-forgery.html">https://people.eecs.berkeley.edu/~daw/teaching/cs261-f08/reading/matasano-kaminsky-dns-forgery.html</a></li>
+<li>CERT/CC, VU#800113 Multiple DNS implementations vulnerable to cache poisoning (2008) — <a target="_blank" rel="noopener" href="https://kb.cert.org/vuls/id/800113">https://kb.cert.org/vuls/id/800113</a></li>
+<li>Cloudflare Blog, SAD DNS Explained (2020) — <a target="_blank" rel="noopener" href="https://blog.cloudflare.com/sad-dns-explained/">https://blog.cloudflare.com/sad-dns-explained/</a></li>
+<li>Cloudflare, How does DNSSEC work? — <a target="_blank" rel="noopener" href="https://www.cloudflare.com/dnssec/">https://www.cloudflare.com/dnssec/</a></li>
+<li>RFC 4033, DNS Security Introduction and Requirements — <a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc4033">https://www.rfc-editor.org/rfc/rfc4033</a></li>
+<li>RFC 4035, Protocol Modifications for the DNS Security Extensions — <a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc4035">https://www.rfc-editor.org/rfc/rfc4035</a></li>
+<li>RFC 5155, DNSSEC Hashed Authenticated Denial of Existence — <a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc5155">https://www.rfc-editor.org/rfc/rfc5155</a></li>
+<li>RFC 9276, Guidance for NSEC3 Parameter Settings — <a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc9276">https://www.rfc-editor.org/rfc/rfc9276</a></li>
+<li>RFC 8914, Extended DNS Errors — <a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc8914">https://www.rfc-editor.org/rfc/rfc8914</a></li>
+<li>RFC 8484, DNS Queries over HTTPS (DoH) — <a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc8484">https://www.rfc-editor.org/rfc/rfc8484</a></li>
+<li>IANA, Initial Root DNSSEC Design and Launch — <a target="_blank" rel="noopener" href="https://www.iana.org/archive/root-dnssec-launch/index.html">https://www.iana.org/archive/root-dnssec-launch/index.html</a></li>
+<li>IANA, Root DNSSEC Launch Status Updates — <a target="_blank" rel="noopener" href="https://www.iana.org/archive/root-dnssec-launch/launch-status-updates/index.html">https://www.iana.org/archive/root-dnssec-launch/launch-status-updates/index.html</a></li>
+<li>IANA, Trust Anchors and Rollovers — <a target="_blank" rel="noopener" href="https://www.iana.org/dnssec/files">https://www.iana.org/dnssec/files</a></li>
+<li>ICANN Blog, The Recent KSK Rollover: Summary and Next Steps (2018) — <a target="_blank" rel="noopener" href="https://www.icann.org/en/blogs/details/the-recent-ksk-rollover-summary-and-next-steps-30-10-2018-en">https://www.icann.org/en/blogs/details/the-recent-ksk-rollover-summary-and-next-steps-30-10-2018-en</a></li>
+<li>ICANN Blog, Preparing for the Root Zone KSK Rollover (2026) — <a target="_blank" rel="noopener" href="https://www.icann.org/en/blogs/details/preparing-for-the-root-zone-ksk-rollover-what-you-need-to-know-27-07-2026-en">https://www.icann.org/en/blogs/details/preparing-for-the-root-zone-ksk-rollover-what-you-need-to-know-27-07-2026-en</a></li>
+<li>ICANN, Root Zone KSK Rollover Completed as Planned (2026) — <a target="_blank" rel="noopener" href="https://www.icann.org/en/announcements/details/icann-reports-root-zone-ksk-rollover-completed-as-planned-15-10-2026-en">https://www.icann.org/en/announcements/details/icann-reports-root-zone-ksk-rollover-completed-as-planned-15-10-2026-en</a></li>
+<li>Verisign Blog, 2024–2026 Root Zone KSK Rollover: Updates and Observations — <a target="_blank" rel="noopener" href="https://blog.verisign.com/security/2024-2026-root-zone-ksk-rollover-updates-observations/">https://blog.verisign.com/security/2024-2026-root-zone-ksk-rollover-updates-observations/</a></li>
+<li>APNIC Blog, Rolling the root key: What happened? (2026) — <a target="_blank" rel="noopener" href="https://blog.apnic.net/2026/10/21/rolling-the-root-key-what-happened/">https://blog.apnic.net/2026/10/21/rolling-the-root-key-what-happened/</a></li>
+<li>디지털데일리, 캐시 DNS 운영기관, 신규 암호키 확인하세요 (2026) — <a target="_blank" rel="noopener" href="https://www.ddaily.co.kr/page/view/2026090710182433862">https://www.ddaily.co.kr/page/view/2026090710182433862</a></li>
+<li>IANA, Delegation Record for .KR — <a target="_blank" rel="noopener" href="https://www.iana.org/domains/root/db/kr.html">https://www.iana.org/domains/root/db/kr.html</a></li>
+<li>KISA, DNSSEC Update (ICANN 43, 2012) — <a target="_blank" rel="noopener" href="https://archive.icann.org/en/meetings/costarica2012/bitcache/DNSSEC%20Update%20on%20-vid=33231&amp;disposition=attachment&amp;op=download.pdf">https://archive.icann.org/en/meetings/costarica2012/bitcache/DNSSEC%20Update%20on%20-vid=33231&amp;disposition=attachment&amp;op=download.pdf</a></li>
+<li>KISA, Zone Monitoring (DNS-OARC, 2012) — <a target="_blank" rel="noopener" href="https://gnso.icann.org/en/files/34801/presentation-zone-monitoring-lim-lee-14oct12-en.pdf">https://gnso.icann.org/en/files/34801/presentation-zone-monitoring-lim-lee-14oct12-en.pdf</a></li>
+<li>최명희·김승주, 국내 DNSSEC 서명키의 효율적인 관리를 위한 자동화 방안 (2015) — <a target="_blank" rel="noopener" href="https://koreascience.kr/article/JAKO201525947431824.page?lang=ko">https://koreascience.kr/article/JAKO201525947431824.page?lang=ko</a></li>
+<li>Whisper Security, State of DNSSEC (2025) — <a target="_blank" rel="noopener" href="https://state-of-dnssec.whisper.security/">https://state-of-dnssec.whisper.security/</a></li>
+<li>SIDN, None of the biggest internet services are DNSSEC-enabled (2025) — <a target="_blank" rel="noopener" href="https://sidn.nl/en/news-and-blogs/none-of-the-biggest-internet-services-are-dnssec-enabled">https://sidn.nl/en/news-and-blogs/none-of-the-biggest-internet-services-are-dnssec-enabled</a></li>
+<li>Slack Engineering, What happened during Slack's DNSSEC rollout (2021) — <a target="_blank" rel="noopener" href="https://slack.engineering/what-happened-during-slacks-dnssec-rollout/">https://slack.engineering/what-happened-during-slacks-dnssec-rollout/</a></li>
+<li>S. Bortzmeyer, Observations on a DNSSEC incident: the Russian TLD (FOSDEM 2024) — <a target="_blank" rel="noopener" href="https://archive.fosdem.org/2024/events/attachments/fosdem-2024-3740-observations-on-a-dnssec-incident-the-russian-tld/slides/22147/lightning-talk-bortzmeyer-ru-domain_OPx1tfs.pdf">https://archive.fosdem.org/2024/events/attachments/fosdem-2024-3740-observations-on-a-dnssec-incident-the-russian-tld/slides/22147/lightning-talk-bortzmeyer-ru-domain_OPx1tfs.pdf</a></li>
+<li>DENIC, Final Report: DNS Outage of 5 May 2026 — <a target="_blank" rel="noopener" href="https://blog.denic.de/en/final-report-dns-outage-of-5-may-2026/">https://blog.denic.de/en/final-report-dns-outage-of-5-may-2026/</a></li>
+<li>Cloudflare Blog, When DNSSEC goes wrong: the .de TLD outage (2026) — <a target="_blank" rel="noopener" href="https://blog.cloudflare.com/de-tld-outage-dnssec/">https://blog.cloudflare.com/de-tld-outage-dnssec/</a></li>
+<li>NIST SP 800-81 Rev.3, Secure Domain Name System (DNS) Deployment Guide (2026) — <a target="_blank" rel="noopener" href="https://csrc.nist.gov/pubs/sp/800/81/r3/final">https://csrc.nist.gov/pubs/sp/800/81/r3/final</a></li>
+</ol>
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
