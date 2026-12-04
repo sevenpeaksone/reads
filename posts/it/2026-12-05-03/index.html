@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>카프카 Exactly-Once 원리 — 중복 없는 처리는 어떻게 가능할까 — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-05">2026-12-05</time></div>
+    <h1>카프카 Exactly-Once 원리 — 중복 없는 처리는 어떻게 가능할까</h1>
+    <p><img alt="카프카 Exactly-Once 원리 대표 이미지 — 멱등 프로듀서, 트랜잭션, read_committed" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 카프카의 '정확히 한 번(Exactly-Once Semantics, EOS)' 처리가 내부에서 어떻게 동작하는지 정리해 보겠습니다.
+결론부터 말씀드리면, EOS는 마법이 아니라 세 장치의 조합입니다. 재시도 중복을 걸러내는 <strong>멱등 프로듀서</strong>, 여러 파티션 쓰기와 오프셋 커밋을 한 묶음으로 만드는 <strong>트랜잭션</strong>, 커밋된 것만 읽는 <strong>read_committed 컨슈머</strong>입니다.
+그리고 이 보장은 카프카 안에서 끝납니다. 외부 DB나 API 호출까지 지켜 주지는 않는다는 점을 함께 짚겠습니다.</p>
+<hr />
+<h2>■ 세 가지 전달 보장, 그리고 중복이 생기는 순간</h2>
+<p>메시지 전달 보장은 보통 세 단계로 나눕니다.</p>
+<ul>
+<li><strong>At most once</strong> — 유실될 수는 있어도 다시 보내지 않습니다.</li>
+<li><strong>At least once</strong> — 유실은 없지만 같은 메시지가 두 번 이상 갈 수 있습니다.</li>
+<li><strong>Exactly once</strong> — 장애가 나도 한 번만 반영됩니다.</li>
+</ul>
+<p>카프카의 기본값은 at-least-once입니다. 별도 설정이 없으면 "유실은 막되 중복은 감수한다"는 쪽에 서 있는 셈입니다.</p>
+<p>중복은 아주 평범한 순간에 생깁니다.
+프로듀서가 메시지를 보냈고, 브로커는 실제로 로그에 기록했습니다. 그런데 응답(ack)이 네트워크에서 사라졌습니다. 프로듀서는 실패로 판단하고 재시도합니다. 결과는 같은 메시지 두 건입니다.
+재시도를 끄면 반대로 유실이 생깁니다. 결국 재시도는 켜 두되, 재시도가 중복을 만들지 않게 하는 장치가 필요합니다.</p>
+<p>컨슈머 쪽도 마찬가지입니다. 처리하기 전에 오프셋을 저장하면 처리 중 장애 때 메시지를 건너뛰고(at-most-once), 처리한 뒤 저장하면 저장 직전 장애 때 다시 처리합니다(at-least-once).
+EOS는 이 두 방향의 틈을 모두 메우려는 시도입니다. 카프카는 2017년 0.11 버전에서 이 기능을 처음 내놓았습니다.</p>
+<p><img alt="at-most-once, at-least-once, exactly-once 세 가지 전달 보장의 유실·중복 여부와 설정 비교 표" src="./images/body-1.png" /></p>
+<hr />
+<h2>■ 멱등 프로듀서 — PID와 시퀀스 번호</h2>
+<p>첫 번째 장치는 멱등 프로듀서(idempotent producer)입니다.
+원리는 TCP의 순서 번호와 비슷합니다. 브로커는 프로듀서마다 고유한 <strong>PID(Producer ID)</strong>를 발급합니다. 프로듀서는 파티션별로 배치마다 <strong>시퀀스 번호</strong>를 붙여 보냅니다.</p>
+<p>브로커는 (PID, 파티션)마다 마지막으로 받은 시퀀스를 기억합니다.</p>
+<ul>
+<li>이미 받은 번호가 다시 오면 중복으로 보고 버립니다. 재시도는 같은 PID와 같은 시퀀스를 그대로 달고 오기 때문입니다.</li>
+<li>기대보다 큰 번호가 오면 중간 메시지가 빠졌다는 뜻이므로 오류로 처리합니다.</li>
+</ul>
+<p>이 시퀀스 정보는 복제 로그에도 남습니다. 그래서 리더 브로커가 바뀌어도 새 리더가 중복을 알아볼 수 있습니다.
+덕분에 앞에서 본 "ack 유실 후 재시도" 시나리오는 로그에 한 건만 남기고 끝납니다.</p>
+<p>설정 조건은 단순합니다. <code>acks=all</code>, <code>retries</code>는 0보다 크게, <code>max.in.flight.requests.per.connection</code>은 5 이하입니다. 5를 넘기면 시퀀스 검증이 깨질 수 있습니다.
+반가운 변화도 있습니다. 예전엔 직접 켜야 했지만, 카프카 3.0(KIP-679)부터는 <code>enable.idempotence=true</code>와 <code>acks=all</code>이 기본값입니다. 최신 클라이언트를 쓰신다면 이미 켜져 있을 가능성이 큽니다.</p>
+<p>다만 한계가 분명합니다.
+멱등성은 <strong>한 파티션, 한 프로듀서 세션</strong> 안에서만 성립합니다. 프로듀서가 재시작해 새 PID를 받으면 이전 시퀀스 기억은 이어지지 않습니다. 여러 파티션에 걸친 쓰기를 한 단위로 묶어 주지도 않습니다. 이 빈자리를 채우는 것이 트랜잭션입니다.</p>
+<p><img alt="멱등 프로듀서가 PID와 시퀀스 번호로 재시도 중복을 걸러내는 5단계 흐름" src="./images/body-2.png" /></p>
+<hr />
+<h2>■ 트랜잭션 — 여러 파티션을 한 묶음으로</h2>
+<p>두 번째 장치는 트랜잭션입니다. 여러 토픽·파티션에 쓰는 메시지를 "전부 보이거나, 전부 안 보이게" 만듭니다. 컨슈머 그룹의 오프셋 커밋도 같은 트랜잭션에 넣을 수 있다는 점이 핵심입니다.</p>
+<p>트랜잭션에는 세 가지 구성 요소가 등장합니다.</p>
+<ol>
+<li><strong>transactional.id</strong> — 재시작을 넘어 "같은 프로듀서"임을 알려 주는 이름입니다. 이 값을 설정해야 트랜잭션을 쓸 수 있고, 멱등성도 함께 켜져야 합니다.</li>
+<li><strong>트랜잭션 코디네이터</strong> — 모든 브로커 안에서 동작하는 모듈입니다. transactional.id를 해시해 트랜잭션 로그의 한 파티션에 대응시키고, 그 파티션을 맡은 브로커가 해당 트랜잭션의 코디네이터가 됩니다.</li>
+<li><strong>트랜잭션 로그</strong> — 카프카 내부 토픽입니다. 메시지 본문이 아니라 "진행 중, 커밋 준비, 완료" 같은 <strong>상태만</strong> 기록합니다. 브로커 기본값은 파티션 50개, 복제 계수 3입니다.</li>
+</ol>
+<p>흐름은 다음과 같습니다.</p>
+<ol>
+<li><code>initTransactions()</code> — transactional.id를 등록하고, 남아 있던 미완료 트랜잭션을 정리합니다. 세션당 한 번입니다.</li>
+<li><code>beginTransaction()</code> 후 <code>send()</code> — 새 파티션에 처음 쓰기 전, 그 파티션을 코디네이터에 등록합니다. 나중에 마커를 찍을 위치를 알려 두는 셈입니다.</li>
+<li><code>sendOffsetsToTransaction()</code> — 소비한 입력의 오프셋을 같은 트랜잭션에 올립니다.</li>
+<li><code>commitTransaction()</code> — 코디네이터가 <strong>2단계 커밋</strong>을 수행합니다. 1단계에서 트랜잭션 로그에 'PREPARE_COMMIT'을 기록합니다. 이 기록이 남는 순간 커밋은 확정됩니다. 2단계에서 참여한 모든 파티션에 <strong>커밋 마커</strong>를 씁니다. 마지막으로 로그에 'COMMITTED'를 남깁니다.</li>
+</ol>
+<p>커밋 마커는 사용자 토픽에 기록되지만 애플리케이션에는 전달되지 않는 제어 메시지입니다. 컨슈머가 "여기까지가 커밋된 트랜잭션"이라는 것을 알아보는 표지 역할을 합니다. abort도 같은 방식으로 ABORT 마커를 씁니다.</p>
+<p><img alt="프로듀서, 트랜잭션 코디네이터, 트랜잭션 로그, 파티션 리더 사이의 트랜잭션 2단계 커밋 흐름" src="./images/body-3.png" /></p>
+<hr />
+<h2>■ 좀비 펜싱 — epoch가 하는 일</h2>
+<p>분산 환경에서는 "죽은 줄 알았던 프로세스"가 다시 살아나는 일이 생깁니다.
+GC가 길게 멈췄거나 네트워크가 잠시 끊긴 인스턴스가 있다고 해 보겠습니다. 그사이 오케스트레이터는 새 인스턴스를 띄웠습니다. 잠시 뒤 옛 인스턴스가 깨어나 하던 쓰기를 이어 갑니다. 이것을 <strong>좀비 인스턴스</strong>라고 부릅니다.</p>
+<p>카프카는 이 문제를 epoch로 풉니다.
+같은 transactional.id로 <code>initTransactions()</code>가 호출될 때마다 코디네이터는 <strong>producer epoch</strong>를 하나 올립니다. 이후 더 낮은 epoch를 단 요청은 거부됩니다. 같은 이름을 가진 활성 프로듀서는 언제나 하나뿐이라는 규칙이 이렇게 지켜집니다.</p>
+<p>이 장치가 제대로 동작하려면 조건이 하나 붙습니다. 같은 입력 파티션은 늘 같은 transactional.id와 묶여 있어야 합니다. 이 대응이 흔들리면 펜싱을 비껴가는 메시지가 생길 수 있습니다. 이 제약이 뒤에서 볼 KIP-447의 출발점이 됩니다.</p>
+<p>카프카 4.0에서는 한 걸음 더 나아갔습니다. KIP-890(Transactions Server-Side Defense)이 기본 활성화되면서, 4.0 이상 프로듀서는 <strong>트랜잭션마다</strong> epoch를 올립니다.
+이유는 이렇습니다. 네트워크에서 늦게 도착한 메시지가 이미 abort된 트랜잭션이 아니라 <strong>다음 트랜잭션</strong>에 섞여 들어가는 사례가 있었습니다. 이런 일이 쌓이면 트랜잭션이 끝나지 않는 '행잉 트랜잭션'이 생기고, 읽는 쪽 전체가 멈춥니다. 트랜잭션마다 epoch를 바꾸면 늦게 온 메시지는 낡은 epoch로 걸러집니다.</p>
+<hr />
+<h2>■ 읽는 쪽 — read_committed와 LSO</h2>
+<p>쓰기를 아무리 원자적으로 해도, 읽는 쪽이 진행 중인 데이터를 그냥 가져가면 소용이 없습니다. 그래서 컨슈머에는 <code>isolation.level</code> 설정이 있습니다.</p>
+<ul>
+<li><code>read_uncommitted</code> — 커밋 여부와 상관없이 오프셋 순서대로 읽습니다.</li>
+<li><code>read_committed</code> — 트랜잭션이 아닌 메시지와, <strong>커밋된</strong> 트랜잭션 메시지만 읽습니다. abort된 메시지는 걸러집니다.</li>
+</ul>
+<p>여기서 기준선이 <strong>LSO(Last Stable Offset)</strong>입니다. LSO는 "아직 열려 있는 트랜잭션에 속한 첫 메시지의 오프셋"입니다. read_committed 컨슈머는 이 지점 앞까지만 읽습니다. <code>seekToEnd()</code>나 컨슈머 랙(lag) 지표도 LSO를 기준으로 계산됩니다.</p>
+<p>실무에서 알아 두면 좋은 현상이 두 가지 있습니다.
+첫째, 오프셋에 <strong>빈칸</strong>이 생깁니다. 커밋·abort 마커가 오프셋을 차지하지만 애플리케이션에는 오지 않기 때문입니다. "오프셋이 1씩 증가한다"고 가정한 코드는 이 지점에서 틀립니다.
+둘째, 열린 트랜잭션 하나가 오래 끌면 LSO가 멈춥니다. 그 뒤에 커밋된 메시지가 있어도 컨슈머는 기다립니다. 프로듀서의 <code>transaction.timeout.ms</code> 기본값이 60초인 이유도 여기에 있습니다. 한 트랜잭션이 아래 흐름을 1분 넘게 막지 않도록 하려는 것입니다.</p>
+<p><img alt="파티션 로그에서 LSO 위치와 read_committed 컨슈머가 읽을 수 있는 범위를 보여주는 다이어그램" src="./images/body-4.png" /></p>
+<hr />
+<h2>■ consume-transform-produce와 KIP-447</h2>
+<p>EOS가 가장 빛나는 곳은 "토픽에서 읽고, 가공해서, 다른 토픽에 쓰는" 파이프라인입니다. 이 패턴에서는 <strong>출력 전송과 입력 오프셋 커밋이 하나의 원자 단위</strong>여야 합니다. 둘 중 하나만 성공하면 중복 또는 유실이 생깁니다.</p>
+<p>자바 클라이언트로 쓰면 뼈대는 다음과 같습니다.</p>
+<pre><code class="language-java">producer.initTransactions();
+while (true) {
+    ConsumerRecords&lt;String, String&gt; records = consumer.poll(Duration.ofMillis(200));
+    producer.beginTransaction();
+    for (ConsumerRecord&lt;String, String&gt; r : records) {
+        producer.send(new ProducerRecord&lt;&gt;(&quot;alerts&quot;, r.key(), transform(r.value())));
+    }
+    producer.sendOffsetsToTransaction(nextOffsets(records), consumer.groupMetadata());
+    producer.commitTransaction();   // 실패 시 abortTransaction() 후 재처리
+}
+</code></pre>
+<p>눈여겨볼 곳은 <code>consumer.groupMetadata()</code>입니다. 이 인자가 KIP-447의 결과물입니다.</p>
+<p>초기 방식(EOS alpha)에서는 좀비 펜싱을 위해 <strong>입력 파티션마다 트랜잭션 프로듀서를 하나씩</strong> 두었습니다. 파티션이 수백 개면 프로듀서도 수백 개가 되고, 각자 버퍼·스레드·커넥션을 가집니다. KIP-447 문서도 이 구조가 입력 파티션 수가 늘수록 확장되지 않는다고 적고 있습니다.</p>
+<p>KIP-447은 펜싱 기준을 바꿨습니다. 오프셋을 보낼 때 컨슈머 그룹 메타데이터(그룹 ID, generation ID, 멤버 ID)를 함께 보내고, 그룹 코디네이터가 이 값이 어긋난 낡은 프로듀서를 즉시 거부합니다. 그래서 <strong>스레드당 프로듀서 하나</strong>로 충분해졌습니다. 카프카 2.6에서 채택됐고, 브로커는 2.5 이상이어야 합니다.</p>
+<p>스프링을 쓰신다면 이 코드를 직접 짤 일은 드뭅니다. 스프링 부트에서 <code>spring.kafka.producer.transaction-id-prefix</code>를 지정하면 <code>KafkaTransactionManager</code>가 구성됩니다. 리스너 컨테이너가 리스너 호출 전에 트랜잭션을 열고, 성공하면 <code>sendOffsetsToTransaction()</code> 후 커밋합니다. 예외가 나면 롤백하고 해당 레코드를 다시 가져오도록 위치를 되돌립니다. Spring for Apache Kafka 3.0부터는 KIP-447 방식인 <code>EOSMode.V2</code>만 지원합니다.</p>
+<p>스프링 문서의 표현이 정확합니다. 보장되는 것은 읽기-처리-쓰기 <strong>순서 전체가 한 번 완료된다</strong>는 것이고, 읽기와 처리 자체는 at-least-once라는 단서가 붙습니다. 리스너 코드가 두 번 실행될 수는 있다는 뜻입니다.</p>
+<hr />
+<h2>■ Kafka Streams — 설정 한 줄의 무게</h2>
+<p>Kafka Streams에서는 이 모든 과정이 설정 한 줄로 요약됩니다.</p>
+<pre><code class="language-properties">processing.guarantee=exactly_once_v2
+</code></pre>
+<p>이 값을 주면 Streams가 내부적으로 컨슈머를 <code>read_committed</code>로, 프로듀서를 멱등·트랜잭션 모드로 맞춥니다. 상태 저장소(state store)의 변경 로그도 카프카 토픽이므로 같은 트랜잭션에 포함됩니다. 커밋 주기(<code>commit.interval.ms</code>) 기본값은 30초에서 <strong>100ms</strong>로 바뀝니다.</p>
+<p>이름의 역사도 짧게 정리해 두겠습니다. 처음엔 <code>exactly_once</code>(alpha)였고, KIP-447 방식이 2.6에서 <code>exactly_once_beta</code>로 나왔습니다. 3.0(KIP-732)에서 둘 다 deprecated 되고 <code>exactly_once_v2</code>로 이름이 정리됐습니다. 옛 값은 4.0에서 제거 대상으로 예고됐습니다.</p>
+<p>운영 조건도 문서에 명시돼 있습니다. 운영 환경에서는 브로커가 <strong>최소 3대</strong> 필요하고, 복제 계수 3과 <code>min.insync.replicas=2</code>를 강하게 권장합니다. 문서는 복제 계수가 3보다 작으면 EOS가 사실상 무력해진다고까지 적습니다. 개발용 단일 브로커에서 동작했다고 운영에서도 같은 보장이 나오는 것은 아닙니다.</p>
+<hr />
+<h2>■ 성능 비용은 얼마나 될까</h2>
+<p>공짜는 아닙니다. 다만 생각보다 작을 수 있고, 조건에 따라 크게 달라집니다.</p>
+<ul>
+<li><strong>멱등 프로듀서</strong> — Confluent는 처리량 영향이 무시할 수준이라고 설명합니다. 한 개인 벤치마크(Baeldung)에서는 단일 브로커 약 0.25%, 브로커 3대·복제 계수 3에서 약 1.7% 차이가 났고, 저자는 측정 오차 범위로 봤습니다.</li>
+<li><strong>트랜잭션 프로듀서</strong> — 1KB 메시지를 100ms마다 커밋할 때 처리량이 약 <strong>3%</strong> 줄었습니다. 비교 기준은 순서를 보장하는 at-least-once 설정(<code>acks=all</code>, in-flight 1)입니다. 당시 기본값이던 at-most-once 설정과 비교하면 약 20% 차이입니다.</li>
+<li><strong>Kafka Streams EOS</strong> — 커밋 간격 100ms에서 메시지 크기에 따라 처리량이 <strong>15~30%</strong> 줄었습니다. 커밋 간격을 30초로 늘리면 1KB 이상 메시지에서는 오버헤드가 사라졌습니다.</li>
+</ul>
+<p>비용의 정체를 알면 숫자가 이해됩니다. 트랜잭션 오버헤드는 <strong>트랜잭션 안의 메시지 수와 무관</strong>합니다. 파티션 등록 요청, 파티션당 마커 한 번, 트랜잭션 로그 기록이 전부입니다. 한 트랜잭션에 많이 담을수록 상대 비용이 줄어듭니다.
+대신 지연이 늘어납니다. read_committed 컨슈머는 트랜잭션이 닫힐 때까지 기다리므로, 커밋 간격이 곧 종단 지연의 하한이 됩니다. 처리량과 지연 사이에서 커밋 간격을 고르는 일이 튜닝의 핵심입니다. 참고로 read_committed 컨슈머 자체의 처리량 저하는 없다고 보고됐습니다.</p>
+<p><img alt="멱등 프로듀서, 트랜잭션 프로듀서, Kafka Streams EOS의 처리량 비용과 커밋 간격 트레이드오프 카드" src="./images/body-5.png" /></p>
+<hr />
+<h2>■ '정확히 한 번'이 끝나는 경계</h2>
+<p>이제 가장 중요한 이야기입니다.
+카프카의 EOS는 <strong>카프카에서 읽고 카프카에 쓰는 범위</strong>까지입니다. Confluent의 원 발표 글도 같은 점을 짚었습니다. 외부 저장소를 갱신하는 원격 호출 같은 부작용은 정확히 한 번을 보장하지 않는다고 분명히 적었습니다. 카프카 트랜잭션은 XA 같은 시스템 간 분산 트랜잭션이 아닙니다.</p>
+<p>스프링 개발자에게 익숙한 장면으로 옮겨 보겠습니다.</p>
+<pre><code class="language-java">@Transactional
+public void handle(SecurityEvent e) {
+    alertRepository.save(toAlert(e));         // DB
+    kafkaTemplate.send(&quot;alerts&quot;, e.id(), e);  // Kafka
+}
+</code></pre>
+<p>한 트랜잭션처럼 보이지만 실제로는 두 개입니다. 스프링 문서에 따르면 메서드가 끝날 때 <strong>DB 트랜잭션이 먼저 커밋되고 이어서 카프카 트랜잭션이 커밋</strong>됩니다. DB 커밋 뒤 카프카 커밋이 실패하면 DB만 반영된 상태가 남습니다. 문서는 이 경우 호출자에게 예외를 던지니 애플리케이션이 보상 조치를 하라고 안내합니다. 원자적 2단계 커밋이 아니라는 뜻입니다.</p>
+<p>리스너 안에서 외부 결제 API를 호출하거나 메일을 보내는 경우도 같습니다. 트랜잭션이 abort되고 레코드가 다시 처리되면, API 호출과 메일은 한 번 더 나갑니다. 카프카는 이것을 되돌릴 방법이 없습니다.</p>
+<p>공식 문서가 제시하는 방법은 두 가지입니다.
+하나는 <strong>오프셋을 결과와 같은 곳에 저장</strong>하는 것입니다. 결과를 관계형 DB에 쓴다면 오프셋도 같은 DB 테이블에 같은 트랜잭션으로 저장합니다. 재시작 때는 그 오프셋으로 <code>seek()</code> 합니다. 자동 커밋은 끕니다. 카프카 커넥트의 HDFS 커넥터가 데이터와 오프셋을 함께 갱신하는 것도 같은 발상입니다.
+다른 하나는 카프카 쪽의 진화입니다. KIP-939는 카프카 트랜잭션이 외부 2단계 커밋에 참여할 수 있도록 <code>prepareTransaction()</code> 같은 API를 제안했고 채택(Accepted)됐습니다. 다만 쓰시는 버전에서 실제로 사용할 수 있는지는 릴리스 노트로 확인하시길 권합니다.</p>
+<p><img alt="카프카 내부의 정확히 한 번 보장 영역과 DB·외부 API·알림 같은 보장 밖 영역의 경계 다이어그램" src="./images/body-6.png" /></p>
+<hr />
+<h2>■ 현실적인 대안 — at-least-once + 멱등 소비자</h2>
+<p>그래서 실무에서는 다른 질문을 던지는 경우가 많습니다. "중복을 없앨 수 없다면, 중복이 와도 결과가 같게 만들 수 있을까?"
+이것이 <strong>멱등 소비자(Idempotent Consumer)</strong> 패턴입니다. 같은 메시지를 여러 번 처리해도 결과가 한 번 처리한 것과 같도록 만드는 방식입니다.</p>
+<p>가장 흔한 구현은 처리한 메시지 ID를 기록하는 테이블입니다.</p>
+<pre><code class="language-sql">CREATE TABLE processed_messages (
+  consumer_id VARCHAR(64),
+  message_id  VARCHAR(64),
+  PRIMARY KEY (consumer_id, message_id)
+);
+-- 업무 처리와 같은 DB 트랜잭션 안에서 INSERT
+-- 이미 처리한 메시지면 PK 충돌 → 롤백 후 건너뜀
+</code></pre>
+<p>업무 데이터 변경과 ID 기록이 같은 DB 트랜잭션에 묶이므로, 둘 중 하나만 반영되는 일이 없습니다. 메시지 키 기반의 upsert처럼 연산 자체를 멱등하게 설계하는 방법도 있습니다.</p>
+<p>좋은 점은 분명합니다. 외부 DB까지 포함한 종단 간 정합성을 얻습니다. 카프카 트랜잭션의 커밋 지연도 피할 수 있습니다.
+아쉬운 점도 있습니다. 메시지마다 고유 ID가 있어야 하고, ID 테이블이 계속 커지므로 보존 기간 정리가 필요합니다. 외부 API 호출처럼 DB 트랜잭션에 넣을 수 없는 부작용은 상대 API가 멱등 키를 지원해야 해결됩니다.</p>
+<hr />
+<h2>■ 실무 예시 — 보안 이벤트 파이프라인</h2>
+<p>보안 이벤트 파이프라인은 이 구분이 잘 드러나는 영역입니다. 아래는 이해를 돕기 위해 구성한 설계 예시입니다.</p>
+<p>Confluent는 카프카를 SIEM 앞단의 중앙 허브로 쓰는 구성을 소개합니다. 방화벽·엔드포인트·syslog 이벤트를 모아 필터링하고, 맥락 정보를 붙이고, Sigma 규칙으로 탐지한 뒤 Splunk나 Elastic 같은 도구로 보내는 구조입니다. SIEM에 모두 저장하고 인덱싱하기엔 비싼 대용량 데이터를 흐름 위에서 먼저 걸러내는 것이 목적입니다.</p>
+<p>이 파이프라인을 단계별로 나눠 보면 선택이 달라집니다.</p>
+<ol>
+<li><strong>수집 → 정규화 → 탐지 → 경보 토픽</strong> — 전부 카프카 안에서 일어납니다. Kafka Streams에 <code>exactly_once_v2</code>를 주면, 장애 후 재처리가 일어나도 "로그인 실패 5회" 같은 집계가 두 번 세어지지 않습니다. 탐지 카운트가 부풀면 오탐이 늘고, 모자라면 공격을 놓칩니다. 이 구간은 EOS의 가치가 큽니다.</li>
+<li><strong>경보 → SOAR·티켓·메신저 알림</strong> — 외부 시스템입니다. 여기서는 EOS가 닿지 않습니다. 경보마다 고유 ID를 두고, SOAR 쪽에서 같은 ID의 티켓이 이미 있으면 새로 만들지 않도록 멱등 소비자로 설계하는 편이 현실적입니다.</li>
+<li><strong>원본 로그 보관</strong> — 중복 몇 건이 큰 문제가 아니라면 at-least-once로 두고 처리량을 챙기는 선택도 합리적입니다.</li>
+</ol>
+<p>같은 파이프라인 안에서도 구간마다 보장 수준을 다르게 고르는 것이 핵심입니다. 모든 구간에 EOS를 거는 것도, 모든 구간을 at-least-once로 두는 것도 정답이 아닙니다.</p>
+<hr />
+<h2>■ 버전별로 한눈에 정리</h2>
+<table>
+<thead>
+<tr>
+<th>버전</th>
+<th>변화</th>
+<th>관련 KIP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0.11 (2017)</td>
+<td>멱등 프로듀서·트랜잭션·read_committed 도입</td>
+<td>KIP-98</td>
+</tr>
+<tr>
+<td>2.6</td>
+<td>스레드당 프로듀서로 펜싱 개선, exactly_once_beta</td>
+<td>KIP-447</td>
+</tr>
+<tr>
+<td>3.0</td>
+<td>멱등성·acks=all 기본값, exactly_once_v2로 이름 정리</td>
+<td>KIP-679, KIP-732</td>
+</tr>
+<tr>
+<td>3.3</td>
+<td>커넥트 소스 커넥터 정확히 한 번 지원</td>
+<td>KIP-618</td>
+</tr>
+<tr>
+<td>4.0</td>
+<td>트랜잭션마다 epoch 증가, 서버 측 방어 기본 활성화</td>
+<td>KIP-890</td>
+</tr>
+</tbody>
+</table>
+<p>KIP-939(외부 2단계 커밋 참여)는 채택된 제안이며, 실제 사용 가능 여부는 버전별 릴리스 노트로 확인이 필요합니다.</p>
+<hr />
+<p>정리하면 이렇습니다.
+멱등 프로듀서는 재시도 중복을, 트랜잭션은 여러 파티션 쓰기와 오프셋 커밋의 어긋남을, epoch는 좀비를, read_committed와 LSO는 미완성 데이터의 노출을 막습니다. 네 장치가 맞물려야 '정확히 한 번'이 성립합니다.</p>
+<p>예전엔 "분산 시스템에서 정확히 한 번은 불가능하다"는 말이 정설처럼 돌았습니다. 지금은 적어도 카프카 안에서는 설정 몇 줄로 손에 넣을 수 있습니다. 그래도 경계 밖은 여전히 우리 몫입니다.</p>
+<p>"정확히 한 번은 카프카가, 그 바깥의 한 번은 설계가 지킨다." 이 한 줄을 기억해 두시면 좋겠습니다.</p>
+<p>EOS를 켜기만 하면 중복 걱정이 끝나느냐고 물으신다면, 카프카 안에서는 그렇다고, 카프카 밖에서는 멱등 설계가 함께 있어야 한다고 답하겠습니다.</p>
+<hr />
+<h2>참고자료</h2>
+<ol>
+<li><a href="https://www.confluent.io/blog/exactly-once-semantics-are-possible-heres-how-apache-kafka-does-it/" target="_blank" rel="noopener">Confluent Blog – Exactly-Once Semantics Are Possible: Here's How Kafka Does It</a></li>
+<li><a href="https://cwiki.apache.org/confluence/display/KAFKA/KIP-98+-+Exactly+Once+Delivery+and+Transactional+Messaging" target="_blank" rel="noopener">Apache Kafka – KIP-98 Exactly Once Delivery and Transactional Messaging</a></li>
+<li><a href="https://www.confluent.io/blog/transactions-apache-kafka/" target="_blank" rel="noopener">Confluent Blog – Transactions in Apache Kafka</a></li>
+<li><a href="https://developer.confluent.io/learn/kafka-transactions-and-guarantees/" target="_blank" rel="noopener">Confluent Developer – Building Systems Using Transactions in Apache Kafka</a></li>
+<li><a href="https://cwiki.apache.org/confluence/display/KAFKA/KIP-447%3A+Producer+scalability+for+exactly+once+semantics" target="_blank" rel="noopener">Apache Kafka – KIP-447 Producer scalability for exactly once semantics</a></li>
+<li><a href="https://cwiki.apache.org/confluence/display/KAFKA/KIP-732:+Deprecate+eos-alpha+and+replace+eos-beta+with+eos-v2" target="_blank" rel="noopener">Apache Kafka – KIP-732 Deprecate eos-alpha and replace eos-beta with eos-v2</a></li>
+<li><a href="https://cwiki.apache.org/confluence/spaces/KAFKA/pages/165221843/KIP-679+Producer+will+enable+the+strongest+delivery+guarantee+by+default" target="_blank" rel="noopener">Apache Kafka – KIP-679 Producer will enable the strongest delivery guarantee by default</a></li>
+<li><a href="https://cwiki.apache.org/confluence/display/KAFKA/KIP-890:+Transactions+Server-Side+Defense" target="_blank" rel="noopener">Apache Kafka – KIP-890 Transactions Server-Side Defense</a></li>
+<li><a href="https://kafka.apache.org/43/operations/transaction-protocol/" target="_blank" rel="noopener">Apache Kafka Docs – Transaction Protocol</a></li>
+<li><a href="https://cwiki.apache.org/confluence/spaces/KAFKA/pages/255071659/KIP-939+Support+Participation+in+2PC" target="_blank" rel="noopener">Apache Kafka – KIP-939 Support Participation in 2PC</a></li>
+<li><a href="https://kafka.apache.org/37/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html" target="_blank" rel="noopener">Apache Kafka Javadoc – KafkaConsumer</a></li>
+<li><a href="https://kafka.apache.org/36/configuration/producer-configs" target="_blank" rel="noopener">Apache Kafka Docs – Producer Configs</a></li>
+<li><a href="https://kafka.apache.org/43/streams/developer-guide/config-streams/" target="_blank" rel="noopener">Apache Kafka Docs – Configuring a Streams Application</a></li>
+<li><a href="https://docs.confluent.io/kafka/design/delivery-semantics.html" target="_blank" rel="noopener">Confluent Docs – Kafka Message Delivery Guarantees</a></li>
+<li><a href="https://docs.spring.io/spring-kafka/reference/kafka/exactly-once.html" target="_blank" rel="noopener">Spring for Apache Kafka – Exactly Once Semantics</a></li>
+<li><a href="https://docs.spring.io/spring-kafka/reference/kafka/transactions.html" target="_blank" rel="noopener">Spring for Apache Kafka – Transactions</a></li>
+<li><a href="https://www.baeldung.com/java-kafka-idempotence-performance" target="_blank" rel="noopener">Baeldung – Kafka Idempotence Performance</a></li>
+<li><a href="https://microservices.io/patterns/communication-style/idempotent-consumer.html" target="_blank" rel="noopener">microservices.io – Pattern: Idempotent Consumer</a></li>
+<li><a href="https://www.confluent.io/blog/siem-optimization-for-better-cyber-security/" target="_blank" rel="noopener">Confluent Blog – SIEM Optimization for Better Cybersecurity</a></li>
+<li><a href="https://blogsarchive.apache.org/kafka/entry/what-rsquo-s-new-in" target="_blank" rel="noopener">Apache Kafka Blog – What's New in Apache Kafka 3.3</a></li>
+</ol>
+<p class="hashtags">#카프카 #Kafka #ExactlyOnce #정확히한번 #멱등프로듀서 #카프카트랜잭션 #KafkaStreams #스프링카프카 #이벤트드리븐 #SIEM</p>
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
