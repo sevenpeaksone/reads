@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sysmon 이벤트 로그의 원리 — 공격 흔적은 어떻게 기록되고 잡힐까 — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-06">2026-12-06</time></div>
+    <h1>Sysmon 이벤트 로그의 원리 — 공격 흔적은 어떻게 기록되고 잡힐까</h1>
+    <p><img alt="Sysmon 이벤트 로그의 원리 썸네일 — 공격 흔적은 어떻게 기록되고 잡힐까" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 Sysmon 이벤트 로그가 어떤 원리로 공격 흔적을 남기는지 정리해 보겠습니다.
+Windows 기본 보안 로그와 무엇이 다른지, 어떤 이벤트 ID를 봐야 하는지, 설정 파일과 SIEM 운영은 어떻게 하는지까지 차례로 다룹니다.</p>
+<p>먼저 세 줄로 요약하면 이렇습니다.</p>
+<ul>
+<li>Sysmon은 <strong>기록만 하는 센서</strong>입니다. 판단은 설정 파일과 SIEM 탐지 규칙이 합니다.</li>
+<li>핵심은 이벤트 하나가 아니라 <strong>ProcessGuid로 이어지는 사건의 사슬</strong>입니다.</li>
+<li>관리자 권한을 가진 공격자는 Sysmon을 끌 수 있습니다. 그래서 <strong>Sysmon이 조용해지는 순간</strong>도 탐지 대상입니다.</li>
+</ul>
+<hr />
+<h2>■ Sysmon은 무엇이고, 2026년 지금 어디에 와 있나</h2>
+<p>Sysmon(System Monitor)은 Windows 서비스와 디바이스 드라이버 한 쌍입니다.
+한 번 설치하면 재부팅 후에도 상주하며, 프로세스 생성·네트워크 연결·파일 변경 같은 활동을 Windows 이벤트 로그에 남깁니다.
+드라이버는 부팅 초기에 올라오는 boot-start 방식이라, 시스템이 막 켜지는 순간의 활동부터 잡습니다.
+로그는 <code>Applications and Services Logs/Microsoft/Windows/Sysmon/Operational</code> 채널에 쌓이고, 시각은 UTC로 기록됩니다.</p>
+<p>중요한 전제가 하나 있습니다.
+Microsoft 공식 문서는 Sysmon이 자신이 만든 이벤트를 분석하지 않으며, 공격자로부터 스스로를 숨기지도 않는다고 명시합니다.
+경보를 울리는 주체는 Sysmon이 아니라 그 로그를 받아 읽는 SIEM입니다.
+(예외적으로 v14부터 실행 파일 생성 차단(27), 파일 파쇄 차단(28) 같은 제한적인 차단 기능이 들어왔습니다.)</p>
+<p>2014년 Mark Russinovich와 Thomas Garnier가 처음 공개했을 때는 이벤트가 프로세스 생성(1), 파일 생성 시각 변경(2), 네트워크 연결(3) 정도였습니다.
+2026년 12월 현재 공식 페이지의 최신 버전은 <strong>v15.22(2026년 9월 게시)</strong>이고, 이벤트 종류는 1번부터 29번, 그리고 오류용 255번까지 늘었습니다.
+같은 해 3월의 v15.2 계열 업데이트는 내부 이벤트 큐 처리를 손봐, 부하가 높을 때 이벤트를 흘리는 문제를 줄였습니다.</p>
+<p>올해 가장 큰 변화는 <strong>Windows 내장 Sysmon</strong>입니다.
+2025년 11월 Ignite에서 예고된 뒤, 2026년 2월부터 Windows 11의 선택적 기능으로 들어왔고 Windows Server 2025도 대상입니다.</p>
+<pre><code class="language-powershell">Enable-WindowsOptionalFeature -Online -FeatureName Sysmon   # 또는 DISM /Online /Enable-Feature /FeatureName:Sysmon
+sysmon -i                                                  # 기본 설정으로 시작
+sysmon -c C:\Sysmon\sysmonconfig.xml                       # 커스텀 설정 적용
+</code></pre>
+<p>예전엔 Sysinternals에서 바이너리를 받아 직접 배포해야 했습니다. 지금은 Windows Update가 바이너리를 갱신하고, 갱신 시 설정도 그대로 유지됩니다.
+다만 내장판은 기본 비활성이고, 기존 독립형 Sysmon과 함께 켤 수 없어 먼저 제거해야 합니다.</p>
+<p>리눅스용도 있습니다.
+2021년 10월 오픈소스로 공개된 Sysmon for Linux는 eBPF로 커널 이벤트를 받아 syslog에 XML 형태로 기록합니다.
+공개 당시 정리 기준으로 프로세스 생성(1), 네트워크 연결(3), 프로세스 종료(5), 파일 생성(11), 파일 삭제(23) 등 일부 이벤트만 지원하므로, Windows판과 같은 폭을 기대하기는 어렵습니다.</p>
+<hr />
+<h2>■ 4688만으로는 왜 부족한가</h2>
+<p>Windows에도 프로세스 생성을 기록하는 기본 보안 이벤트가 있습니다. 바로 <strong>4688</strong>입니다.
+그런데 실무에서 두 로그를 나란히 놓고 보면 차이가 분명합니다.</p>
+<p><img alt="Windows 보안 이벤트 4688과 Sysmon 이벤트 1의 필드 비교 표" src="./images/body-1.png" /></p>
+<p>4688의 명령줄 필드는 <strong>기본값이 비어 있습니다.</strong>
+"Audit Process Creation" 감사 정책을 켜고, 그 위에 "Include command line in process creation events" 정책까지 켜야 채워집니다.
+Microsoft는 이 정책을 켜면 보안 로그를 읽을 수 있는 사람은 누구나 모든 프로세스의 명령줄을 볼 수 있고, 거기엔 비밀번호가 섞여 있을 수 있다고 경고합니다.
+그리고 4688에는 해시 필드가 없습니다. 부모는 프로세스 ID(16진수)와 실행 파일 경로 정도만 남습니다.</p>
+<p>Sysmon 이벤트 1은 여기에 결정적인 몇 가지를 더합니다.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>4688</th>
+<th>Sysmon 1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>명령줄</td>
+<td>별도 정책 필요</td>
+<td>기본 포함</td>
+</tr>
+<tr>
+<td>부모 명령줄</td>
+<td>없음</td>
+<td>ParentCommandLine</td>
+</tr>
+<tr>
+<td>파일 해시</td>
+<td>없음</td>
+<td>SHA1·MD5·SHA256·IMPHASH (복수 지정 가능)</td>
+</tr>
+<tr>
+<td>원래 파일명</td>
+<td>없음</td>
+<td>OriginalFileName (PE 메타데이터)</td>
+</tr>
+<tr>
+<td>상관분석 키</td>
+<td>PID (재사용됨)</td>
+<td>ProcessGuid, LogonGuid</td>
+</tr>
+</tbody>
+</table>
+<p>특히 두 필드가 탐지 품질을 바꿉니다.</p>
+<p><strong>OriginalFileName과 해시.</strong> 공격자는 <code>powershell.exe</code>를 <code>update.exe</code>로 바꿔 놓을 수 있습니다. 하지만 PE 파일 안에 박힌 원래 파일명과 해시는 그대로입니다. 이름이 아니라 실체로 탐지할 수 있다는 뜻입니다.</p>
+<p><strong>ProcessGuid.</strong> Windows는 PID를 재사용합니다. 하루치 로그에서 PID 4120이 서로 다른 프로세스 세 개를 가리킬 수도 있습니다. Sysmon은 프로세스마다 도메인 전체에서 유일한 GUID를 붙여, 다른 이벤트(네트워크, 파일, 레지스트리)를 같은 프로세스에 정확히 묶게 해 줍니다.</p>
+<p>그렇다고 4688을 버릴 일은 아닙니다.
+대표적인 커뮤니티 설정인 SwiftOnSecurity 설정도 README에서 Sysmon은 인증 같은 Windows 기본 이벤트를 다루지 않으며, 기본 로그를 <strong>대체가 아니라 보완</strong>한다고 밝힙니다.
+4624(로그온), 4672(특수 권한 할당) 같은 보안 이벤트와 함께 보는 것이 전제입니다.</p>
+<hr />
+<h2>■ 꼭 알아야 할 핵심 이벤트 ID</h2>
+<p>이벤트가 서른 가지 가까이 되지만, 공격 흔적을 잡는 데 자주 쓰이는 축은 정해져 있습니다.</p>
+<p><img alt="공격 흔적을 잡는 Sysmon 핵심 이벤트 ID 8가지 카드" src="./images/body-2.png" /></p>
+<ul>
+<li><strong>1 — 프로세스 생성.</strong> 모든 분석의 출발점입니다. 누가 무엇을 어떤 인자로 실행했는지, 부모는 누구인지 남깁니다.</li>
+<li><strong>3 — 네트워크 연결.</strong> TCP/UDP 연결을 그 연결을 만든 프로세스와 함께 기록합니다. <strong>기본 비활성</strong>이라 설정에서 켜야 합니다. 볼륨 때문입니다.</li>
+<li><strong>7 — 이미지(DLL) 로드.</strong> 역시 기본 비활성이며, 가장 시끄러운 이벤트로 꼽힙니다. 좁게 걸러서 써야 합니다.</li>
+<li><strong>8 — CreateRemoteThread.</strong> 다른 프로세스 안에 스레드를 만드는 고전적 코드 인젝션 흔적입니다. Microsoft 해설 문서가 "저볼륨·고신호"라고 부르는 이벤트입니다.</li>
+<li><strong>10 — 프로세스 접근.</strong> 한 프로세스가 다른 프로세스의 핸들을 열 때 남습니다. LSASS 자격증명 탈취를 잡는 핵심이지만, 걸러내지 않으면 양이 엄청납니다.</li>
+<li><strong>11 — 파일 생성.</strong> 다운로드된 페이로드, 스크립트 드롭을 잡습니다.</li>
+<li><strong>12·13·14 — 레지스트리.</strong> Run 키, 서비스, COM 하이재킹, IFEO 같은 지속성(persistence) 위치를 지켜봅니다.</li>
+<li><strong>22 — DNS 쿼리.</strong> 어떤 프로세스가 어떤 도메인을 물었는지 남깁니다. 트래픽이 암호화돼도 비커닝·C2 인프라의 단서가 됩니다.</li>
+</ul>
+<p>이 밖에 6(드라이버 로드, 취약 드라이버 악용), 17·18(명명된 파이프, 측면 이동), 19~21(WMI 지속성), 25(프로세스 할로잉 같은 이미지 변조) 정도가 자주 함께 쓰입니다.</p>
+<p>그리고 운영자에게 가장 중요한 이벤트는 공격이 아니라 Sysmon 자신에 관한 것입니다.
+<strong>4(서비스 상태 변경)와 16(설정 변경)은 필터로 끌 수 없습니다.</strong>
+여기에 255(오류)까지, 예상치 못한 시점에 뜨면 그 자체를 사고 후보로 다루는 것이 정석입니다.</p>
+<hr />
+<h2>■ 설정 파일은 어떻게 동작하나 — include, exclude, 그리고 우선순위</h2>
+<p>Sysmon의 성능과 탐지력은 거의 전적으로 XML 설정 파일이 결정합니다.
+구조는 단순합니다. <code>&lt;Sysmon schemaversion="..."&gt;</code> 루트 아래 <code>&lt;EventFiltering&gt;</code>이 있고, 그 안에 이벤트별 태그를 둡니다.</p>
+<pre><code class="language-xml">&lt;Sysmon schemaversion=&quot;4.90&quot;&gt;
+  &lt;HashAlgorithms&gt;md5,sha256,IMPHASH&lt;/HashAlgorithms&gt;
+  &lt;EventFiltering&gt;
+    &lt;ProcessAccess onmatch=&quot;include&quot;&gt;
+      &lt;Rule groupRelation=&quot;and&quot;&gt;
+        &lt;TargetImage condition=&quot;end with&quot;&gt;\lsass.exe&lt;/TargetImage&gt;
+        &lt;GrantedAccess condition=&quot;contains any&quot;&gt;0x1010;0x1410;0x1438;0x1fffff&lt;/GrantedAccess&gt;
+      &lt;/Rule&gt;
+    &lt;/ProcessAccess&gt;
+    &lt;NetworkConnect onmatch=&quot;exclude&quot;&gt;
+      &lt;Image condition=&quot;end with&quot;&gt;iexplore.exe&lt;/Image&gt;
+    &lt;/NetworkConnect&gt;
+  &lt;/EventFiltering&gt;
+&lt;/Sysmon&gt;
+</code></pre>
+<p><img alt="Sysmon 설정 필터의 include·exclude 판정 흐름 다이어그램" src="./images/body-3.png" /></p>
+<p>규칙을 읽는 법은 네 줄이면 충분합니다.</p>
+<ol>
+<li><code>onmatch="include"</code>는 <strong>매칭된 것만</strong> 기록합니다. <code>exclude</code>는 <strong>매칭된 것을 빼고 전부</strong> 기록합니다.</li>
+<li>한 이벤트에 include와 exclude를 함께 둘 수 있고, 이때 <strong>exclude가 이깁니다.</strong></li>
+<li>같은 필드 이름의 조건끼리는 OR, 서로 다른 필드끼리는 AND로 묶입니다. 헷갈리면 <code>RuleGroup</code>의 <code>groupRelation</code>으로 명시합니다.</li>
+<li>조건은 <code>is</code>, <code>contains any</code>, <code>begin with</code>, <code>end with</code>, <code>image</code> 등이 있고 모두 대소문자를 구분하지 않습니다. 규칙에 <code>name</code>을 붙이면 이벤트의 RuleName 필드에 어떤 규칙이 걸렸는지 찍힙니다.</li>
+</ol>
+<p>여기서 2번이 보안상 가장 민감합니다.
+2018년 Black Hat 발표 "Subverting Sysmon"은 "하나의 exclude 규칙이 모든 include 규칙을 무력화한다"고 지적했습니다.
+예컨대 <code>Image contains OneDrive.exe</code> 같은 느슨한 exclude가 있으면, 공격자는 도구 이름을 그렇게 바꾸기만 하면 됩니다.
+TrustedSec이 "공격자는 도구 이름을 바꿀 수 있으니 단일 필드로 제외하지 말라"고 권하는 이유입니다. Image와 ParentImage의 <strong>전체 경로</strong>를 함께 거는 복합 조건이 기본입니다.</p>
+<h3>처음부터 쓰지 말고, 검증된 설정에서 출발하기</h3>
+<p>맨바닥에서 설정을 짜는 팀은 드뭅니다. 두 프로젝트가 사실상 표준입니다.</p>
+<ul>
+<li><strong>SwiftOnSecurity/sysmon-config</strong> — 한 파일짜리 템플릿입니다. 거의 모든 줄에 주석이 달려 있어 그 자체로 교재 역할을 합니다. 별 4,900개가 넘는 대표 저장소지만, 마지막 갱신이 2024년 7월이라 최신 이벤트(27~29 등) 반영은 직접 확인해야 합니다.</li>
+<li><strong>olafhartong/sysmon-modular</strong> — 이벤트별 번호 폴더(1_process_creation, 10_process_access, 22_dns_query …)에 작은 XML 모듈을 두고 합쳐서 설정을 만듭니다. 균형형(Balanced), 파일 삭제 보관 포함형, 제외 규칙만 쓰는 고볼륨형, 단기 연구용, Defender for Endpoint 보완형(MDE-augment) 프로파일을 제공합니다. 도구가 ATT&amp;CK 메타데이터를 검증하고 Navigator 커버리지 보고서도 뽑아 줍니다.</li>
+</ul>
+<p>sysmon-modular 문서의 한 문장은 꼭 기억할 만합니다.
+ATT&amp;CK 매핑은 "쓸모 있을 법한 텔레메트리"를 알려줄 뿐, 그 기법이 실제로 기록되거나 탐지된다는 보장이 아니라는 것입니다.
+그래서 이 프로젝트도 대표 머신에서 파일럿을 돌려 볼륨과 자원 사용량을 재고, <code>latest</code> 대신 특정 릴리스를 고정해 배포하라고 권합니다.</p>
+<hr />
+<h2>■ 공격 흔적을 잡는 원리 — 오피스에서 LSASS까지</h2>
+<p>이제 실제 공격 흐름 위에 이벤트를 올려 보겠습니다.
+가장 흔한 시나리오는 피싱 메일의 악성 문서에서 시작합니다.</p>
+<p><img alt="피싱 문서에서 LSASS 접근까지 ProcessGuid로 이어지는 Sysmon 이벤트 체인" src="./images/body-4.png" /></p>
+<h3>1단계 — 오피스가 PowerShell을 낳을 때 (이벤트 1)</h3>
+<p>Word가 PowerShell을 실행할 정상적인 이유는 거의 없습니다.
+Elastic의 기본 탐지 규칙 "Suspicious MS Office Child Process"는 winword·excel·powerpnt·outlook 등을 부모로, powershell·cmd·mshta·rundll32·regsvr32·certutil 등 50여 개 프로그램을 자식으로 놓고 감시합니다. 규칙 설명은 "정상적으로 일어나기 어려운 활동"이라고 적습니다.
+Splunk의 "Winword Spawning PowerShell" 규칙도 같은 원리이며, 데이터 소스로 Sysmon 1과 4688을 함께 받습니다.
+둘 다 ATT&amp;CK의 T1566.001(스피어피싱 첨부파일)에 매핑됩니다.</p>
+<p>여기서 Sysmon 1의 ParentCommandLine이 빛납니다.
+부모가 어떤 문서 파일을 열고 있었는지까지 한 이벤트 안에서 보이기 때문입니다.</p>
+<h3>2단계 — 밖으로 나가는 연결 (이벤트 22, 3)</h3>
+<p>PowerShell 프로세스의 ProcessGuid로 검색하면, 그 프로세스가 질의한 도메인(22)과 연결한 외부 IP(3)가 따라 나옵니다.
+TrustedSec은 powershell.exe의 외부 IP 연결을 이벤트 3으로 확인하고, 그 IP를 IOC로 삼아 다른 호스트를 헌팅하는 흐름을 예로 듭니다.</p>
+<h3>3단계 — 디스크에 떨어진 것 (이벤트 11)</h3>
+<p>같은 프로세스가 <code>C:\Users\Public\payload.exe</code> 같은 파일을 만들면 이벤트 11이 남습니다.
+프로세스 → 네트워크 → 파일로 이어지는 사슬이 GUID 하나로 완성됩니다.</p>
+<h3>4단계 — 자격증명을 노릴 때 (이벤트 10)</h3>
+<p>공격자가 다음으로 노리는 것은 대개 lsass.exe의 메모리입니다. 로그온한 사용자들의 자격증명이 거기 있기 때문입니다.
+이벤트 10의 <strong>GrantedAccess</strong>는 접근하는 쪽이 요청한 권한 비트 마스크입니다.</p>
+<table>
+<thead>
+<tr>
+<th>GrantedAccess</th>
+<th>의미와 대표 도구 (출처 기준)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0x1010</td>
+<td>QUERY_LIMITED_INFORMATION(0x1000) + VM_READ(0x0010). Mimikatz sekurlsa::logonpasswords, Cobalt Strike</td>
+</tr>
+<tr>
+<td>0x1410</td>
+<td>Cobalt Strike hashdump, nanodump 등</td>
+</tr>
+<tr>
+<td>0x1438</td>
+<td>Mimikatz misc::memssp</td>
+</tr>
+<tr>
+<td>0x1fffff</td>
+<td>전체 권한. procdump 등 덤프 도구</td>
+</tr>
+</tbody>
+</table>
+<p>MITRE의 분석 규칙 CAR-2019-04-004는 0x1410·0x1010·0x1438·0x143a·0x1418 마스크에, CallTrace가 ntdll.dll이나 <code>UNKNOWN(...)</code> 프레임을 거치는 조건을 더해 Mimikatz를 잡습니다.
+CallTrace는 핸들을 연 호출 스택입니다. 정상 모듈로 해석되지 않는 UNKNOWN 프레임은 메모리에 직접 올라온 코드의 흔적일 수 있습니다.</p>
+<p>다만 한계도 솔직히 적혀 있습니다.
+CAR 문서 스스로 이 규칙이 Mimikatz의 기본 패턴에 과하게 맞춰져 있어 버전이 바뀌면 깨지기 쉽다고 밝힙니다.
+Splunk의 연구도 정상 시스템 프로세스가 0x1400·0x1010으로 LSASS에 접근하는 일이 흔하다고 짚습니다. Elastic이 설정 예시에서 0x1400을 "너무 시끄럽다"며 빼고, 규칙에서 Defender·SCCM 경로를 예외로 두는 것도 같은 이유입니다.
+그래서 마스크 하나가 아니라 <strong>소스 프로세스의 정체, 실행 계정(SYSTEM 여부), CallTrace</strong>를 함께 보는 것이 원리입니다.</p>
+<h3>부모-자식 관계도 속일 수 있다</h3>
+<p>마지막으로 짚을 점이 있습니다.
+ATT&amp;CK T1134.004(Parent PID Spoofing)는 CreateProcess가 부모 PID를 지정하는 파라미터를 지원한다는 점을 악용합니다.
+PowerShell의 부모를 Word 대신 explorer.exe로 꾸미면 1단계 규칙은 조용해집니다.
+ATT&amp;CK의 탐지 전략은 ETW, 4688의 생성자 정보, Sysmon의 ParentProcessGuid를 비교해 "말이 안 되는 계보"를 찾으라고 제안합니다.
+한 가지 로그만 믿지 말아야 하는 이유가 여기 있습니다.</p>
+<hr />
+<h2>■ SIEM에 넣을 때 — 볼륨, 노이즈, ATT&amp;CK 매핑</h2>
+<p>Sysmon을 SIEM과 연결하는 순간부터는 비용 문제가 됩니다.
+Elastic 문서는 환경에 맞춘 설정 없이 Sysmon을 수집하면 데이터 볼륨이 크게 늘어난다고 경고합니다.</p>
+<p>실제 숫자 차이는 생각보다 큽니다.
+Splunk 커뮤니티의 한 운영 사례는 자체 튜닝한 설정으로 약 6,000대에서 하루 20~25GB(대당 3~4MB 수준)를 받았습니다.
+같은 스레드의 다른 사례는 SwiftOnSecurity 설정 그대로 1,000대당 하루 약 160GB를 보고했습니다.
+Splunk 블로그가 소개한 한 기업은 워크스테이션당 하루 약 10MB로 줄였습니다.
+<strong>같은 Sysmon이라도 설정에 따라 수십 배가 차이 난다</strong>는 뜻입니다.</p>
+<p><img alt="Sysmon 이벤트 SIEM 수집 우선순위 3단계와 엔드포인트당 하루 볼륨 사례" src="./images/body-5.png" /></p>
+<p>NXLog가 제안하는 3단계 분류가 출발점으로 쓸 만합니다.</p>
+<ul>
+<li><strong>1단계, 어디서나 수집</strong>: 1, 6, 8, 12~14, 19~21, 22, 25, 그리고 Sysmon 자체 상태인 4·16·255.</li>
+<li><strong>2단계, include 필터 뒤에서 수집</strong>: 3, 7, 10, 11, 15, 17, 18.</li>
+<li><strong>3단계, 필요할 때만</strong>: 2, 5, 9, 23, 24, 26~29. 특히 23은 삭제 파일을 통째로 보관해 디스크가 불어날 수 있고, 24(클립보드)는 프라이버시 문제가 있습니다.</li>
+</ul>
+<p>다만 22(DNS)는 견해가 갈립니다. TrustedSec은 클라이언트에서 신호 대비 잡음이 낮아 서버 위주로 쓰기를 권합니다.
+또 기본 Sysmon 로그 크기는 대개 너무 작습니다. 수집 에이전트가 잠시 끊겨도 덮어쓰기로 잃지 않도록 500MB 수준으로 늘리는 예시가 제시됩니다.</p>
+<p>ATT&amp;CK 매핑은 탐지 설계의 공용어입니다.
+MITRE 위협정보기반방어센터(CTID)의 Sensor Mappings 프로젝트는 Sysmon 1을 Process Creation, 3을 Network Connection Creation, 8을 Process Modification, 10을 Process Access, 11을 File Creation, 13을 Registry Key Modification 같은 ATT&amp;CK 데이터 컴포넌트에 대응시킵니다.
+TrustedSec 글이 인용한 집계로는 Process Creation 하나에 452개 기법이 걸려 있고, File Creation 174개, Network Connection 151개가 뒤를 잇습니다(ATT&amp;CK 버전에 따라 변동).
+이벤트 1이 왜 모든 것의 출발점인지 숫자가 말해 줍니다.</p>
+<p>실무 팁을 하나 덧붙이면, 탐지 규칙은 <strong>이벤트 ID가 아니라 데이터 컴포넌트 단위</strong>로 쓰는 편이 오래갑니다.
+같은 "프로세스 생성" 규칙이 Sysmon 1, 4688, EDR 텔레메트리를 모두 받도록 정규화해 두면, 한 센서가 꺼져도 탐지가 이어집니다. 앞서 본 Splunk 규칙이 세 데이터 소스를 함께 받는 것도 그 때문입니다.</p>
+<hr />
+<h2>■ 한계 — 우회와 변조를 전제로 설계하기</h2>
+<p>Sysmon은 강력하지만 무적은 아닙니다. 한계는 크게 세 갈래입니다.</p>
+<p><img alt="Sysmon 우회 유형별 수법과 탐지 신호 카드" src="./images/body-6.png" /></p>
+<p><strong>첫째, 설정의 빈틈.</strong> 규칙은 레지스트리에 저장됩니다. 관리자 권한을 얻은 공격자는 설정을 읽고 exclude 규칙의 빈틈에 맞춰 도구 이름과 경로를 고를 수 있습니다.</p>
+<p><strong>둘째, 드라이버 끄기.</strong> <code>fltMC.exe unload SysmonDrv</code> 한 줄이면 필터 드라이버가 내려가고, 이후 프로세스 생성 이벤트가 더 이상 남지 않습니다. 고약하게도 서비스는 여전히 "실행 중"으로 보입니다. 드라이버 이름을 바꿔 설치해도 소용이 크지 않습니다. 공개 도구 Shhmon은 Sysmon 드라이버가 늘 고도(altitude) 385201에 올라온다는 점을 이용해 이름과 무관하게 찾아냅니다.</p>
+<p><strong>셋째, 계보 위장.</strong> 앞서 본 PPID 스푸핑처럼, 기록 자체는 정확해도 그 의미를 비틀 수 있습니다.</p>
+<p>그렇다면 어떻게 대응할까요. 원리는 "Sysmon의 침묵을 이벤트로 만든다"입니다.</p>
+<ul>
+<li>MITRE CAR-2020-09-003은 <code>fltmc.exe</code>가 <code>unload</code> 인자로 실행되는 것을 탐지합니다(ATT&amp;CK T1562.006).</li>
+<li>Shhmon 문서가 제시하는 신호는 Sysmon 255(드라이버 통신 오류), 시스템 로그의 FilterManager 언로드 이벤트, SYSTEM이 아닌 계정에 SeLoadDriverPrivilege가 부여된 4672입니다.</li>
+<li>SIEM 쪽에서는 호스트별 Sysmon 이벤트 유입이 갑자기 끊기는 것을 하트비트처럼 감시합니다.</li>
+</ul>
+<p>예전 Sysmon은 관리자 앞에서 사실상 무방비였습니다. 2018년 발표가 "관리자 권한이면 변조 방지가 없다"고 정리할 정도였습니다.
+지금은 v15부터 Sysmon 프로세스가 보호 프로세스(PPL)로 실행돼 코드 주입과 변조가 한층 어려워졌습니다.
+그래도 커널 수준 권한을 얻은 공격자 앞에서는 한계가 있습니다. 4688 같은 기본 로그, EDR과 겹쳐 쌓는 이유입니다.</p>
+<hr />
+<p>정리하면 이렇습니다.
+Sysmon 이벤트 로그의 가치는 개별 이벤트의 화려함이 아니라, ProcessGuid로 이어진 사건의 사슬과 그 사슬을 지키는 설정 운영에 있습니다.
+이벤트 1에서 출발해 3·22·11·10으로 이야기를 잇고, 설정은 검증된 템플릿에서 시작해 우리 환경의 정상 패턴으로 다듬어 가시길 권합니다.</p>
+<p>"Sysmon은 판사가 아니라 증인이다."</p>
+<p>증인이 정확하게 말하도록 설정을 다듬고, 증인이 입을 다무는 순간까지 지켜볼 수 있다면 그것으로 충분한 출발점이라고 생각합니다.</p>
+<hr />
+<h2>참고자료</h2>
+<ul>
+<li><a href="https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon">Microsoft Learn — Sysmon v15.22</a></li>
+<li><a href="https://learn.microsoft.com/windows/security/operating-system-security/sysmon/overview">Microsoft Learn — Built-in Sysmon overview</a></li>
+<li><a href="https://learn.microsoft.com/en-us/windows/security/operating-system-security/sysmon/sysmon-events">Microsoft Learn — Understanding Sysmon events</a></li>
+<li><a href="https://learn.microsoft.com/en-us/windows/security/operating-system-security/sysmon/how-to-enable-sysmon">Microsoft Learn — How to enable Sysmon</a></li>
+<li><a href="https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/sysmon">Microsoft Learn — sysmon (Windows Commands)</a></li>
+<li><a href="https://learn.microsoft.com/fi-fi/previous-versions/windows/it-pro/windows-10/security/threat-protection/auditing/event-4688">Microsoft Learn — 4688(S): A new process has been created</a></li>
+<li><a href="https://learn.microsoft.com/windows-server/identity/ad-ds/manage/component-updates/command-line-process-auditing">Microsoft Learn — Command line process auditing</a></li>
+<li><a href="https://techcommunity.microsoft.com/blog/sysinternals-blog/listent-for-macos-zoomit-sysmon-debugview-notmyfault-procmon-for-linux-and-ramma/4506035">Microsoft Sysinternals Blog — Sysmon v15.2 외 업데이트 (2026-03)</a></li>
+<li><a href="https://www.techzine.eu/news/security/138521/windows-11-gets-built-in-sysmon-for-security-detection">Techzine — Windows 11 gets built-in Sysmon</a></li>
+<li><a href="https://petri.com/microsoft-native-sysmon-windows-11/">Petri — Microsoft Brings Native Sysmon Monitoring to Windows 11</a></li>
+<li><a href="https://github.com/Sysinternals/SysmonForLinux">Sysinternals/SysmonForLinux (GitHub)</a></li>
+<li><a href="https://dev.classmethod.jp/articles/sysmon-for-linux-oss/">Classmethod — eBPF 기반 Linux용 Sysmon 오픈소스화</a></li>
+<li><a href="https://github.com/olafhartong/sysmon-modular/blob/master/README.md">olafhartong/sysmon-modular README</a></li>
+<li><a href="https://awesome.ecosyste.ms/projects/github.com%2FSwiftOnSecurity%2Fsysmon-config">SwiftOnSecurity/sysmon-config 저장소 정보</a></li>
+<li><a href="https://trustedsec.com/blog/building-a-detection-foundation-part-4-sysmon">TrustedSec — Building a Detection Foundation Part 4: Sysmon</a></li>
+<li><a href="https://www.elastic.co/docs/reference/security/prebuilt-rules/rules/windows/initial_access_suspicious_ms_office_child_process">Elastic — Suspicious MS Office Child Process</a></li>
+<li><a href="https://github.com/splunk/security_content/blob/develop/detections/endpoint/winword_spawning_powershell.yml">Splunk Security Content — Winword Spawning PowerShell</a></li>
+<li><a href="https://www.splunk.com/en_us/blog/security/you-bet-your-lsass-hunting-lsass-access.html">Splunk — You Bet Your Lsass: Hunting LSASS Access</a></li>
+<li><a href="https://car.mitre.org/analytics/CAR-2019-04-004">MITRE CAR-2019-04-004 — Credential Dumping via Mimikatz</a></li>
+<li><a href="https://www.elastic.co/docs/reference/security/prebuilt-rules/rules/windows/credential_access_suspicious_lsass_access_generic">Elastic — Suspicious Lsass Process Access</a></li>
+<li><a href="https://www.elastic.co/docs/reference/security/prebuilt-rules/audit_policies/windows/sysmon_eventid10_process_access">Elastic — Sysmon Event ID 10 설정 가이드</a></li>
+<li><a href="https://attack.mitre.org/techniques/T1134/004">MITRE ATT&amp;CK — T1134.004 Parent PID Spoofing</a></li>
+<li><a href="https://center-for-threat-informed-defense.github.io/sensor-mappings-to-attack/levels/mapping_sysmon">CTID — Sensor Mappings to ATT&amp;CK: Sysmon</a></li>
+<li><a href="https://www.zscaler.com/blogs/cybersecurity-best-practices/process-creation">Zscaler — Process creation</a></li>
+<li><a href="https://community.splunk.com/t5/Getting-Data-In/Sysmon-Ingest-Volume/m-p/303872">Splunk Community — Sysmon Ingest Volume</a></li>
+<li><a href="https://www.splunk.com/en_us/blog/security/threat-hunting-sysmon-event-codes.html">Splunk — Threat hunting with Sysmon event codes</a></li>
+<li><a href="https://nxlog.com/news-and-blog/posts/sysmon-event-ids">NXLog — Sysmon event IDs</a></li>
+<li><a href="https://i.blackhat.com/us-18/Wed-August-8/us-18-Graeber-Subverting-Sysmon-Application-Of-A-Formalized-Security-Product-Evasion-Methodology.pdf">Black Hat USA 2018 — Subverting Sysmon</a></li>
+<li><a href="https://www.ired.team/offensive-security/defense-evasion/unloading-sysmon-driver">ired.team — Unloading Sysmon Driver</a></li>
+<li><a href="https://car.mitre.org/analytics/CAR-2020-09-003">MITRE CAR-2020-09-003 — Indicator Blocking: Driver Unloaded</a></li>
+<li><a href="https://github.com/matterpreter/Shhmon/blob/master/README.md">matterpreter/Shhmon</a></li>
+<li><a href="https://www.bleepingcomputer.com/news/microsoft/microsoft-sysmon-now-detects-when-executables-files-are-created/amp/">BleepingComputer — Sysmon 15 실행 파일 생성 감지</a></li>
+<li><a href="https://www.bleepingcomputer.com/news/microsoft/microsoft-sysmon-can-now-block-malicious-exes-from-being-created/">BleepingComputer — Sysmon 14 실행 파일 생성 차단</a></li>
+<li><a href="https://www.darkoperator.com/blog/2014/8/8/sysinternals-sysmon">DarkOperator — Sysinternals New Tool Sysmon (2014)</a></li>
+</ul>
+<p class="hashtags">#Sysmon #Sysmon이벤트로그 #윈도우보안로그 #이벤트ID4688 #위협헌팅 #SIEM #MITREATTACK #LSASS #보안관제 #침해사고분석</p>
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
