@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SPF·DKIM·DMARC 원리 — 발신자를 속인 피싱 메일은 어떻게 걸러질까 — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-07">2026-12-07</time></div>
+    <h1>SPF·DKIM·DMARC 원리 — 발신자를 속인 피싱 메일은 어떻게 걸러질까</h1>
+    <p><img alt="SPF·DKIM·DMARC 원리 — 발신자를 속인 피싱 메일은 어떻게 걸러질까 대표 이미지" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 이메일 발신자 인증의 세 축인 SPF·DKIM·DMARC가 어떻게 맞물려 스푸핑 피싱을 걸러내는지 정리해 보겠습니다.
+DNS 레코드 한 줄이 실제로 무엇을 약속하는지, 포워딩에서는 왜 깨지는지, 보안관제에서는 이 결과를 어떻게 읽는지까지 차례로 다룹니다.</p>
+<p><strong>세 줄 요약</strong></p>
+<ul>
+<li>SPF는 "이 IP가 이 도메인 이름으로 보내도 되는가", DKIM은 "이 메일이 서명된 뒤 바뀌지 않았는가"를 확인합니다.</li>
+<li>그러나 둘 다 사용자가 화면에서 보는 From 주소를 직접 지키지는 않습니다. 이 틈을 잇는 것이 DMARC의 '정렬(alignment)'입니다.</li>
+<li>2024년 Google·Yahoo, 2025년 Microsoft가 대량 발신자에게 세 가지를 사실상 의무화했고, 2026년 5월에는 DMARC가 정식 표준(RFC 9989)이 되었습니다.</li>
+</ul>
+<hr />
+<h2>■ 보낸 사람이 두 명인 이상한 우편</h2>
+<p>이메일 스푸핑을 이해하려면 먼저 '보낸 사람'이 두 곳에 적힌다는 사실부터 알아야 합니다.</p>
+<p>하나는 봉투 발신자입니다.
+서버끼리 SMTP로 대화할 때 <code>MAIL FROM</code> 명령으로 건네는 주소로, 흔히 envelope-from 또는 Return-Path라고 부릅니다.
+배달이 실패하면 반송 메일이 이 주소로 돌아갑니다.</p>
+<p>다른 하나는 편지지 안의 From 헤더입니다.
+메일 프로그램이 "보낸 사람"으로 보여주는 바로 그 주소입니다.</p>
+<p>종이 우편에 빗대면, 봉투 뒷면의 반송 주소와 편지 첫머리의 서명이 서로 달라도 우체국은 그대로 배달합니다.
+SMTP도 마찬가지입니다. 프로토콜 자체는 두 주소가 일치하는지 확인하지 않습니다.
+그래서 공격자는 봉투에는 자기 도메인을 쓰고, 편지지에는 은행이나 거래처의 주소를 적을 수 있습니다.</p>
+<p>Microsoft 문서가 드는 예가 이 구조를 잘 보여줍니다.
+From은 <code>sender@fabrikam.com</code>, 봉투 발신자는 <code>bounces@adatum.com</code>, DKIM 서명 도메인도 <code>adatum.com</code>인 메일이 있다고 해 봅시다.
+SPF와 DKIM은 모두 adatum.com 기준으로 통과합니다.
+하지만 사용자가 보는 fabrikam.com과는 아무 관련이 증명되지 않았으므로, 결국 스푸핑으로 표시됩니다.</p>
+<p>이 예시에 이 글의 결론이 거의 다 들어 있습니다.
+SPF와 DKIM은 각각 '어떤 도메인'을 인증할 뿐이고, 그 도메인이 화면에 보이는 From과 같은지 묻는 것은 DMARC의 몫입니다.</p>
+<p><img alt="봉투 발신자(MAIL FROM)와 헤더 From의 차이, SPF·DKIM·DMARC가 각각 검사하는 대상을 보여주는 구조도" src="./images/body-1.png" /></p>
+<hr />
+<h2>■ SPF — 이 IP가 우리 도메인 이름으로 보내도 되는가</h2>
+<p>SPF(Sender Policy Framework, RFC 7208)는 도메인 소유자가 "우리 이름으로 메일을 보내는 서버는 이것들뿐"이라고 DNS에 공개하는 방식입니다.
+레코드는 반드시 TXT 레코드로 게시합니다. 실험 단계에 쓰던 전용 SPF 레코드 타입은 폐기되었습니다.</p>
+<p>Google Workspace만 쓰는 도메인이라면 레코드는 이렇게 단순합니다.</p>
+<pre><code>example.com.  TXT  &quot;v=spf1 include:_spf.google.com ~all&quot;
+</code></pre>
+<p>수신 서버는 메일을 보내온 IP를 확인한 뒤, 봉투 발신자(MAIL FROM) 도메인의 SPF 레코드를 왼쪽부터 차례로 대조합니다.
+일치하는 항목을 만나면 그 앞의 한정자가 결과가 됩니다.</p>
+<ul>
+<li><code>+</code> pass (생략 시 기본값)</li>
+<li><code>-</code> fail</li>
+<li><code>~</code> softfail ("아마 아닐 것")</li>
+<li><code>?</code> neutral ("판단하지 않음")</li>
+</ul>
+<p>맨 끝의 <code>all</code>은 무엇이든 일치하므로 "목록에 없는 나머지 전부"를 뜻합니다.
+결과값은 pass·fail·softfail·neutral·none에 더해, DNS 일시 오류인 temperror와 레코드 자체를 해석할 수 없는 permerror까지 일곱 가지입니다.</p>
+<p>여기서 하나 짚어둘 점이 있습니다.
+SPF가 검사하는 것은 봉투 발신자이지, 사용자가 보는 From이 아닙니다.
+공격자가 자기 도메인으로 봉투를 쓰고 SPF를 정직하게 통과시킨 뒤, From만 은행 주소로 바꿔도 SPF는 아무 말을 하지 않습니다.</p>
+<h3>10회 조회 제한 — 가장 흔한 사고 지점</h3>
+<p>SPF에는 실무자를 자주 곤란하게 만드는 규칙이 있습니다.
+<code>include</code>, <code>a</code>, <code>mx</code>, <code>ptr</code>, <code>exists</code> 메커니즘과 <code>redirect</code> 수정자는 DNS 조회를 일으키는데, 이 합계가 10회를 넘으면 결과는 permerror가 됩니다.
+<code>ip4</code>, <code>ip6</code>, <code>all</code>은 조회가 필요 없어 세지 않습니다.
+응답이 비어 있거나 존재하지 않는 이름을 가리키는 'void lookup'은 2회로 제한하라고 권고합니다.</p>
+<p>문제는 include가 중첩된다는 점입니다.
+메일 서비스, 마케팅 발송 도구, 고객지원 시스템, 결제 알림 서비스를 하나씩 include로 붙이다 보면, 각 서비스 레코드 안의 include까지 합쳐 어느새 10회를 넘깁니다.
+그 순간 정상 메일까지 SPF permerror로 떨어집니다. Cloudflare 문서도 이 경우 수신 서버가 영구 오류로 보고 메일을 거부하거나 표시할 수 있다고 경고합니다.</p>
+<h3>포워딩에서는 원래 깨지게 되어 있다</h3>
+<p>SPF의 구조적 약점은 포워딩입니다.
+대부분의 전달 서비스는 원래 봉투 발신자를 그대로 둔 채 메일을 넘깁니다.
+그러면 최종 수신 서버는 원 발신 도메인의 SPF 목록에 포워더의 IP가 있는지 보게 되고, 당연히 없으니 fail이 납니다.</p>
+<p>이것은 SPF의 오류가 아니라 설계상 그렇게 동작하는 것입니다.
+그렇다고 포워딩 서버를 내 SPF에 추가하면, 내 도메인으로 보낼 수 있는 주체를 스스로 넓히는 셈이 됩니다.</p>
+<p>대안으로 SRS(Sender Rewriting Scheme)가 있습니다.
+포워더가 봉투 발신자를 자기 도메인 주소로 다시 쓰고 원래 주소를 그 안에 인코딩해 두는 방식입니다.
+SPF는 포워더 도메인 기준으로 통과하고 반송도 제대로 돌아갑니다.
+다만 이제 SPF가 인증하는 것은 포워더 도메인이므로, 원래 From과의 DMARC 정렬까지 살려주지는 못합니다.</p>
+<p><img alt="SPF 레코드 구성 요소와 DNS 조회 10회 제한, 한정자별 결과를 정리한 도식" src="./images/body-2.png" /></p>
+<hr />
+<h2>■ DKIM — 서명 이후 이 메일이 바뀌지 않았는가</h2>
+<p>DKIM(DomainKeys Identified Mail, RFC 6376)은 접근 방식이 다릅니다.
+보낸 IP를 보지 않고, 메시지 자체에 전자서명을 붙입니다.</p>
+<p>발신 서버는 개인키로 지정한 헤더와 본문에 서명하고, 결과를 <code>DKIM-Signature</code> 헤더에 담아 보냅니다.
+수신 서버는 DNS에서 공개키를 찾아 서명을 검증합니다.</p>
+<pre><code>DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+  d=example.com; s=mail2026;
+  h=from:to:subject:date:message-id;
+  bh=(본문 해시, base64);
+  b=(서명 값, base64)
+</code></pre>
+<p>각 태그의 역할을 짚어 보겠습니다.</p>
+<table>
+<thead>
+<tr>
+<th>태그</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>d=</code></td>
+<td>서명한 도메인. DMARC 정렬에 쓰이는 핵심 값</td>
+</tr>
+<tr>
+<td><code>s=</code></td>
+<td>셀렉터. 공개키 위치를 가리킴</td>
+</tr>
+<tr>
+<td><code>h=</code></td>
+<td>서명에 포함한 헤더 목록</td>
+</tr>
+<tr>
+<td><code>bh=</code></td>
+<td>정규화한 본문의 해시</td>
+</tr>
+<tr>
+<td><code>b=</code></td>
+<td>헤더와 bh를 묶어 만든 서명 값</td>
+</tr>
+<tr>
+<td><code>c=</code></td>
+<td>정규화 방식(헤더/본문). 기본값 simple/simple</td>
+</tr>
+<tr>
+<td><code>a=</code></td>
+<td>알고리즘. rsa-sha256 사용</td>
+</tr>
+</tbody>
+</table>
+<p>공개키는 <code>셀렉터._domainkey.도메인</code> 위치의 TXT 레코드에 있습니다.
+위 예라면 <code>mail2026._domainkey.example.com</code>입니다.
+셀렉터 덕분에 한 도메인이 여러 키를 동시에 운영할 수 있고, 키를 교체할 때도 새 셀렉터를 먼저 게시한 뒤 옛 것을 내리는 식으로 무중단 교체가 가능합니다.</p>
+<h3>정규화 — 사소한 변형을 견디는 장치</h3>
+<p>메일은 전송 중에 공백이나 줄바꿈이 조금씩 바뀌곤 합니다.
+한 글자만 달라져도 해시는 완전히 달라지므로, 서명 전에 메시지를 표준 형태로 바꾸는 '정규화(canonicalization)'를 거칩니다.</p>
+<ul>
+<li>simple: 거의 손대지 않습니다. 본문 끝의 빈 줄만 지웁니다.</li>
+<li>relaxed: 헤더 이름을 소문자로 바꾸고, 접힌 헤더를 펴고, 연속 공백을 하나로 줄이고, 줄 끝 공백을 지웁니다.</li>
+</ul>
+<p>relaxed는 흔한 전송 중 변형을 견디기 때문에, 서명이 자주 깨지는 환경에서는 relaxed 정규화가 첫 번째 완화책으로 권장됩니다.</p>
+<h3>키 길이와 폐기된 알고리즘</h3>
+<p>RFC 6376은 장기 사용 키에 최소 1024비트를 요구했습니다.
+2018년 RFC 8301은 여기서 더 나아가 rsa-sha1을 서명과 검증 모두에서 금지하고, 2048비트 이상을 권고했습니다. 검증자는 1024~4096비트 키를 처리할 수 있어야 합니다.
+Google도 개인 Gmail로 보내려면 최소 1024비트, 가능하면 2048비트를 쓰라고 안내합니다.</p>
+<h3>DKIM의 강점과 약점</h3>
+<p>DKIM은 IP와 무관하므로 단순 포워딩에서는 대개 살아남습니다.
+서명이 메시지와 함께 움직이기 때문입니다.</p>
+<p>반대로 내용이 바뀌면 깨집니다.
+메일링리스트가 제목 앞에 <code>[공지]</code> 같은 태그를 붙이거나 본문 끝에 꼬리말을 달 때, 보안 게이트웨이가 경고 배너를 끼우거나 URL을 재작성할 때가 대표적입니다.
+셀렉터를 너무 일찍 지워 공개키를 찾을 수 없게 되는 운영 실수도 흔한 원인입니다.</p>
+<p>그리고 DKIM 역시 SPF처럼 '서명한 도메인'을 인증할 뿐입니다.
+공격자가 자기 도메인 <code>d=attacker.example</code>로 정직하게 서명하고 From만 위조해도, DKIM 검증 자체는 pass가 나옵니다.</p>
+<p><img alt="DKIM 서명 생성부터 DNS 공개키 조회, 검증까지 4단계 흐름도" src="./images/body-3.png" /></p>
+<hr />
+<h2>■ DMARC — 화면의 From과 인증된 도메인을 잇는 정렬</h2>
+<p>DMARC가 바로 이 빈틈을 메웁니다.
+규칙은 단순합니다.</p>
+<blockquote>
+<p>SPF 또는 DKIM 중 하나라도 통과하고, 그 통과한 도메인이 From 도메인과 '정렬'되어야 한다.</p>
+</blockquote>
+<p>정렬에는 두 가지 모드가 있습니다.</p>
+<ul>
+<li>relaxed(기본값): 두 도메인이 같은 조직 도메인을 공유하면 됩니다. <code>news.example.com</code>과 <code>example.com</code>은 정렬됩니다.</li>
+<li>strict: 정확히 같아야 합니다.</li>
+</ul>
+<p>SPF 정렬은 <code>aspf</code>, DKIM 정렬은 <code>adkim</code> 태그로 따로 정합니다.
+앞의 Microsoft 예시가 실패한 이유도 여기서 설명됩니다. SPF와 DKIM은 adatum.com으로 통과했지만, From인 fabrikam.com과 정렬되지 않았기 때문입니다.</p>
+<p>정책은 <code>_dmarc.도메인</code> 위치의 TXT 레코드로 게시합니다.</p>
+<pre><code>_dmarc.example.com.  TXT  &quot;v=DMARC1; p=quarantine; sp=reject;
+  adkim=r; aspf=r; rua=mailto:dmarc-agg@example.com&quot;
+</code></pre>
+<h3>세 단계 정책</h3>
+<ul>
+<li><code>p=none</code>: 아무 조치도 요청하지 않습니다. 보고서만 받는 관찰 단계입니다.</li>
+<li><code>p=quarantine</code>: 실패한 메일을 의심스럽게 다뤄 달라고 요청합니다. 보통 스팸함으로 갑니다.</li>
+<li><code>p=reject</code>: 실패한 메일을 거부해 달라고 요청합니다.</li>
+</ul>
+<p><code>sp=</code>는 서브도메인 정책입니다.
+DMARC는 수신자에게 '요청'하는 정책이고, 최종 처분은 수신 서버가 결정한다는 점도 기억해 둘 만합니다.</p>
+<h3>rua와 ruf — 보고서가 진짜 가치다</h3>
+<p>DMARC의 숨은 장점은 보고 체계입니다.
+<code>rua=</code>로 주소를 적어두면, 수신 서버들이 하루 단위로 집계 보고서(XML, 보통 gzip 압축)를 보내옵니다.
+어느 IP가 우리 도메인 이름으로 몇 통을 보냈고, SPF·DKIM·정렬 결과가 어땠는지가 담깁니다.</p>
+<p>처음 DMARC를 도입하면 대개 예상하지 못한 발신원이 드러납니다.
+잊고 있던 마케팅 도구, 부서가 따로 계약한 설문 서비스 같은 것들입니다.
+이것들을 정리하지 않고 곧바로 reject로 가면 정상 메일이 사라집니다.
+그래서 none으로 관찰하고, 정상 발신원을 모두 정렬시킨 뒤, quarantine을 거쳐 reject로 올리는 단계적 접근이 일반적입니다.</p>
+<p><code>ruf=</code>는 개별 실패 메일 단위의 보고입니다.
+메시지 내용과 수발신자 식별자가 포함될 수 있어 개인정보 우려가 크고, RFC도 수신 측이 보고 전에 자체 개인정보 정책을 검토하라고 권합니다.</p>
+<h3>2026년 5월, DMARC가 정식 표준이 되었다</h3>
+<p>흥미로운 사실이 하나 있습니다.
+널리 쓰여 온 RFC 7489(2015년)는 사실 IETF 표준이 아니라 독립 제출 경로의 '정보성(Informational)' 문서였습니다.
+2026년 5월, 이를 대체하는 RFC 9989(핵심)·9990(집계 보고)·9991(실패 보고)이 표준 트랙으로 발행되었습니다.</p>
+<p>달라진 점은 이렇습니다.</p>
+<ul>
+<li>조직 도메인 판별: 외부의 공개 접미사 목록(PSL) 대신, DNS 트리를 위로 거슬러 올라가는 'Tree Walk'(최대 8회 조회)를 씁니다.</li>
+<li><code>pct=</code> 태그 퇴장: 일부 비율에만 정책을 적용하던 태그가 빠지고, 테스트 모드 <code>t=y</code>가 들어왔습니다. t=y면 수신자에게 한 단계 낮춰(예: reject를 quarantine처럼) 처리해 달라고 요청합니다.</li>
+<li><code>np=</code> 신설: 존재하지 않는 서브도메인용 정책입니다. 공격자가 <code>payment-secure.example.com</code>처럼 없는 하위 이름을 지어내 쓰는 경우를 겨냥합니다.</li>
+<li>SPF 정렬은 MAIL FROM만 사용하고 HELO로 대체하지 않습니다.</li>
+</ul>
+<p>pct를 두고는 자료마다 '폐기 예정(deprecated)'과 '삭제(removed)'로 표현이 갈리는데요. RFC 9989 본문의 태그 목록에서는 빠졌고, 부록 제목은 "pct 태그의 제거"입니다.
+알 수 없는 태그는 무시한다는 규칙은 그대로이므로, 기존 레코드가 당장 깨지지는 않습니다.</p>
+<p><img alt="SPF 또는 DKIM의 통과와 정렬 여부에 따라 DMARC 결과와 정책이 정해지는 판정 흐름도" src="./images/body-4.png" /></p>
+<hr />
+<h2>■ ARC — 포워딩과 메일링리스트를 위한 증명서 사슬</h2>
+<p>SPF는 포워딩에서 깨지고, DKIM은 메일링리스트의 수정에 깨집니다.
+둘 다 깨지면 DMARC도 실패하고, 엄격한 정책을 건 도메인의 정상 메일이 메일링리스트를 거치며 버려집니다.</p>
+<p>ARC(Authenticated Received Chain, RFC 8617, 2019년, 실험적 표준)는 이 문제를 겨냥합니다.
+중개 서버가 메일을 받은 시점의 인증 결과를 기록하고 서명해 두는 방식입니다.</p>
+<p>한 번 거칠 때마다 헤더 세 개가 한 묶음(ARC Set)으로 붙습니다.</p>
+<ul>
+<li>ARC-Authentication-Results: 내가 받았을 때 SPF·DKIM·DMARC 결과는 이랬다.</li>
+<li>ARC-Message-Signature: 내가 전달한 메시지에 대한 서명. 내가 바꾼 부분의 책임자 표시.</li>
+<li>ARC-Seal: 앞의 두 헤더와 이전 사슬 전체를 묶는 봉인.</li>
+</ul>
+<p><code>i=</code>는 몇 번째 중개자인지(1~50), <code>cv=</code>는 이전 사슬 검증 결과(none·pass·fail)를 뜻합니다.</p>
+<p>다만 ARC는 "누가 봉인했는지"만 증명합니다.
+그 중개자를 믿을지는 수신자가 판단합니다. RFC도 모든 봉인자를 의심하라고 권합니다.
+Yahoo는 메일을 포워딩하는 사업자라면 ARC를 구현하라고 명시적으로 권고합니다.</p>
+<hr />
+<h2>■ 2024년 이후, 선택이 아니라 입장권이 되었다</h2>
+<p>오랫동안 SPF·DKIM·DMARC는 '하면 좋은 것'이었습니다.
+지금은 대량 메일을 보내려면 반드시 갖춰야 하는 입장권에 가깝습니다.</p>
+<p>Google은 2024년 2월부터 개인 Gmail 계정에 하루 5,000통 안팎 이상을 보내는 대량 발신자에게 다음을 요구합니다.</p>
+<ul>
+<li>SPF와 DKIM 모두 설정</li>
+<li>DMARC 레코드 게시(정책은 none이어도 됨)</li>
+<li>From 도메인과 SPF 또는 DKIM 도메인의 정렬</li>
+<li>마케팅 메일의 원클릭 구독취소(List-Unsubscribe 헤더), 48시간 내 처리</li>
+<li>Postmaster Tools 기준 스팸 신고율 0.3% 미만(목표는 0.1% 미만)</li>
+</ul>
+<p>같은 1차 도메인의 메일은 서브도메인까지 합산되고, 한 번 대량 발신자로 분류되면 그 지위는 영구적입니다.
+Google은 2025년 11월부터 비준수 메일에 대한 집행을 강화해, 일시 거부와 영구 거부를 적용하고 있습니다.</p>
+<p>Yahoo도 같은 시기에 거의 같은 요건을 내놓았습니다. DMARC는 최소 p=none이되 실제로 통과해야 하며, relaxed 정렬도 인정합니다.
+Microsoft는 2025년 5월 5일부터 Outlook.com·Hotmail·Live에 하루 5,000통 넘게 보내는 발신자에게 SPF·DKIM·DMARC를 요구했고, 미준수 메일은 정크함을 거쳐 <code>550 5.7.515</code> 오류로 거부됩니다.</p>
+<p><img alt="Google·Yahoo·Microsoft 대량 발신자 인증 요건 비교 표" src="./images/body-5.png" /></p>
+<p>채택 현황은 숫자로도 확인됩니다.
+EasyDMARC가 트래픽 상위 180만 도메인을 조사한 2026년 보고서에 따르면, 유효한 DMARC 레코드를 가진 도메인은 2023년 29.1%에서 2026년 초 52.1%로 늘었습니다.
+다만 강제 정책(quarantine 또는 reject)까지 간 곳은 22.9%에 그칩니다.
+절반 넘는 도메인이 레코드를 걸었지만, 실제로 위조 메일을 막는 단계까지 간 곳은 넷 중 하나도 안 되는 셈입니다.</p>
+<hr />
+<h2>■ 보안관제에서는 Authentication-Results를 읽는다</h2>
+<p>SOC(보안관제센터)의 관점에서 SPF·DKIM·DMARC는 탐지 데이터이기도 합니다.
+수신 서버는 검사 결과를 <code>Authentication-Results</code> 헤더(RFC 8601)에 남기고, 이것이 SIEM 상관분석과 SOAR 자동 대응의 원료가 됩니다.</p>
+<p>Gmail이 남기는 실제 형식은 이렇습니다.</p>
+<pre><code>Authentication-Results: mx.google.com;
+  dkim=pass header.i=@valimail.com header.s=google2048;
+  spf=pass (...designates 209.85.220.41 as permitted sender)
+       smtp.mailfrom=...@valimail.com;
+  dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=valimail.com
+</code></pre>
+<p><code>p=</code>는 도메인이 게시한 정책, <code>dis=</code>는 실제로 수행한 처분입니다.
+<code>smtp.mailfrom</code>은 SPF가 본 봉투 도메인, <code>header.from</code>은 DMARC가 정렬을 따진 화면 From 도메인입니다.</p>
+<h3>무엇을 탐지 규칙으로 만드는가</h3>
+<p>실무에서 쓸 만한 관점을 몇 가지 정리하면 이렇습니다.</p>
+<ol>
+<li>자사 도메인을 From으로 쓴 외부 유입 메일인데 <code>dmarc=fail</code>인 경우. 가장 직접적인 사칭 신호입니다.</li>
+<li><code>dmarc=fail</code>인데 처분이 <code>none</code>인 경우. 탐지는 되었지만 정책이 느슨해 받은편지함까지 도달한 메일입니다.</li>
+<li>From 도메인과 Return-Path(봉투) 도메인의 불일치. MITRE ATT&amp;CK의 이메일 스푸핑 탐지 전략(DET0431)도 SPF·DKIM·DMARC 실패와 함께 이 불일치를 핵심 분석 항목으로 듭니다.</li>
+<li>대상 그룹 가중치. 같은 실패라도 임원·관리자·재무팀 수신 메일은 우선순위를 높입니다.</li>
+</ol>
+<p>Microsoft 환경이라면 <code>compauth</code> 값도 함께 봅니다.
+SPF·DKIM·DMARC를 결합한 복합 판정인데, <code>reason=6xx</code>는 조직 내부 도메인 사칭, <code>reason=000/001</code>은 외부 도메인 사칭을 뜻합니다.</p>
+<h3>실제 사례 — 내 도메인으로 나에게 온 피싱</h3>
+<p>Microsoft 위협 인텔리전스는 2026년 1월, 피해 조직 자신의 도메인을 위조해 내부 메일처럼 보이게 만든 피싱 캠페인을 공개했습니다.
+MX 레코드가 Microsoft 365를 직접 가리키지 않고 온프레미스나 외부 필터를 먼저 거치는 '복잡한 라우팅' 환경, 그리고 느슨한 DMARC·SPF 설정이 조합될 때 통했습니다.</p>
+<p>2025년 5월 이후 늘어났고, 상당수가 Tycoon2FA라는 피싱 서비스형 플랫폼(PhaaS)을 썼습니다.
+2025년 10월 한 달에만 Tycoon2FA와 연관된 악성 메일 1,300만 통 이상이 차단되었다고 합니다.
+헤더에는 <code>dmarc=fail action=none</code>이나 <code>dmarc=none action=none</code> 같은 흔적이 남았고, 발신자와 수신자 주소가 같은 경우가 많았습니다.</p>
+<p>Microsoft의 권고는 분명합니다. DMARC는 p=reject, SPF는 <code>-all</code>로 강하게 두고, 외부 필터를 쓰는 경우 커넥터를 올바르게 구성하라는 것입니다.</p>
+<p><img alt="Authentication-Results 헤더에서 보안관제가 확인할 네 가지 탐지 신호 카드" src="./images/body-6.png" /></p>
+<h3>헤더 자체도 위조될 수 있다</h3>
+<p>한 가지 주의할 점이 있습니다.
+Authentication-Results 헤더는 스스로를 보호하는 서명이 없습니다.
+공격자가 "dmarc=pass"라고 적힌 가짜 헤더를 미리 넣어 보낼 수도 있습니다.</p>
+<p>그래서 RFC 8601은 수신 측이 외부에서 들어온 자기 이름의 결과 헤더를 제거하고, 신뢰하도록 설정한 검사 주체(authserv-id)의 헤더만 쓰라고 요구합니다.
+SIEM 파서를 만들 때도 마찬가지입니다. 메일 원문의 첫 번째 Authentication-Results가 아니라, 자사 게이트웨이의 authserv-id가 찍힌 줄을 골라 읽어야 합니다.</p>
+<hr />
+<h2>■ 세 가지를 다 갖춰도 막지 못하는 것</h2>
+<p>공정하게 한계도 적어야겠습니다.</p>
+<p>DMARC가 막는 것은 '정확히 같은 도메인'의 위조입니다.
+<code>valimail.com</code>을 흉내 낸 <code>valirnail.com</code>처럼 철자를 비튼 유사 도메인은 공격자가 정식으로 등록한 도메인입니다. SPF·DKIM·DMARC를 모두 정상 통과할 수 있습니다.
+표시 이름만 "대표이사 홍길동"으로 바꾸고 실제 주소는 무료 메일인 경우, 진짜 거래처 계정이 탈취되어 그 계정에서 메일이 오는 경우도 인증 체계로는 걸러지지 않습니다.</p>
+<p>SPF의 <code>~all</code>과 <code>-all</code>을 두고도 권고가 갈립니다.
+Google은 Workspace 설정 안내에서 <code>~all</code>을 권하고, Microsoft는 스푸핑 방어를 위해 <code>-all</code>을 권합니다.
+DMARC 판정에서는 softfail이든 fail이든 'pass가 아님'으로 같게 취급되므로, DMARC를 강제 정책으로 운영한다면 차이가 줄어듭니다.
+DMARC가 없거나 none이라면 <code>-all</code>의 의미가 상대적으로 커집니다.</p>
+<hr />
+<p>정리하면 이렇습니다.</p>
+<p>SPF는 보낸 서버의 자격을, DKIM은 메시지의 무결성을 증명합니다.
+그리고 DMARC가 그 둘을 사용자가 실제로 보는 From 주소에 묶습니다.
+셋 중 하나만으로는 스푸핑을 막을 수 없습니다.</p>
+<p>예전에는 레코드를 걸어두는 것만으로 '했다'고 말할 수 있었습니다.
+지금은 p=none에 머문 DMARC가 공격자에게 아무것도 막지 못한다는 사실이 숫자와 사례로 드러났습니다.</p>
+<p>"보고서로 시작해, reject로 끝낸다" — 이메일 인증의 핵심은 이 한 줄에 있다고 생각합니다.</p>
+<p>우리 도메인의 DMARC가 지금 어느 단계에 있는지 확인해 보셨느냐고 물으신다면, 오늘 <code>_dmarc</code> 레코드 한 줄을 조회해 보시길 권합니다.</p>
+<hr />
+<h3>참고자료</h3>
+<ol>
+<li>RFC 7208, Sender Policy Framework (SPF) — https://www.rfc-editor.org/rfc/rfc7208</li>
+<li>RFC 6376, DomainKeys Identified Mail (DKIM) Signatures — https://datatracker.ietf.org/doc/html/rfc6376</li>
+<li>RFC 8301, Cryptographic Algorithm and Key Usage Update to DKIM — https://rfc-editor.org/rfc/rfc8301.html</li>
+<li>RFC 7489, DMARC — https://datatracker.ietf.org/doc/html/rfc7489</li>
+<li>RFC 9989, DMARC (2026) — https://www.rfc-editor.org/rfc/inline-errata/rfc9989.html</li>
+<li>RFC 8617, The Authenticated Received Chain (ARC) Protocol — https://www.rfc-editor.org/rfc/rfc8617</li>
+<li>RFC 8601, Message Header Field for Indicating Message Authentication Status — https://rfc-editor.org/rfc/rfc8601.html</li>
+<li>dmarc.org, IETF Publishes Updated DMARC Specification — https://dmarc.org/2026/05/ietf-publishes-updated-dmarc-specification/</li>
+<li>Google, Email sender guidelines — https://support.google.com/a/answer/81126</li>
+<li>Google, Email sender guidelines FAQ — https://support.google.com/a/answer/14229414</li>
+<li>Google Workspace, Set up SPF — https://knowledge.workspace.google.com/admin/security/set-up-spf</li>
+<li>Yahoo Sender Hub, Best practices — https://senders.yahooinc.com/best-practices</li>
+<li>Mailgun, Microsoft sender requirements — https://www.mailgun.com/blog/deliverability/microsoft-sender-requirements/</li>
+<li>Cloudflare, DNS lookup limit — https://developers.cloudflare.com/dmarc-management/dns-lookup-limits/</li>
+<li>Valimail, Why forwarded emails break SPF — https://www.valimail.com/blog/forwarded-emails-break-spf/</li>
+<li>Valimail, DMARCbis to DMARC: Spec updates and new RFCs — https://www.valimail.com/blog/dmarc-spec-updates-rfcs/</li>
+<li>Valimail, Inbound email protection: what DMARC can't stop — https://www.valimail.com/blog/inbound-email-protection/</li>
+<li>Microsoft Learn, Anti-spoofing protection in EOP — https://learn.microsoft.com/en-us/defender-office-365/anti-phishing-protection-spoofing-about</li>
+<li>Microsoft Security Blog, Phishing actors exploit complex routing and misconfigurations to spoof domains (2026-01-06) — https://www.microsoft.com/en-us/security/blog/2026/01/06/phishing-actors-exploit-complex-routing-and-misconfigurations-to-spoof-domains/</li>
+<li>MITRE ATT&amp;CK, DET0431 Detection Strategy for Email Spoofing — https://attack.mitre.org/detectionstrategies/DET0431</li>
+<li>EasyDMARC, DMARC Adoption &amp; Enforcement Report 2026 — https://easydmarc.com/blog/dmarc-adoption-report-2026/</li>
+</ol>
+<p class="hashtags">#SPF #DKIM #DMARC #이메일보안 #스푸핑 #피싱메일 #이메일인증 #보안관제 #ARC #DNS</p>
+
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
