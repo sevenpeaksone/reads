@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SAML과 OIDC 싱글 사인온 원리 — 서명 검증과 보안 함정까지 — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-08">2026-12-08</time></div>
+    <h1>SAML과 OIDC 싱글 사인온 원리 — 서명 검증과 보안 함정까지</h1>
+    <p><img alt="SAML과 OIDC 싱글 사인온 원리 썸네일" src="./images/thumbnail.png" /></p>
+<p>오늘은 회사 계정 하나로 메일, 메신저, 업무 도구에 차례로 들어가는 싱글 사인온(SSO)의 구조를 정리해 보려 합니다.<br />
+SSO를 떠받치는 두 표준, SAML과 OIDC가 무엇을 주고받는지, 받는 쪽은 무엇을 검증해야 하는지, 실제 사고는 어디서 났는지를 차례로 살펴보겠습니다.<br />
+OAuth 2.0과 JWT의 기초는 지난 7월 글에서 다뤘으므로, 이번에는 '페더레이션', 즉 신뢰를 빌려 쓰는 구조에 집중합니다.</p>
+<p><strong>세 줄 요약</strong></p>
+<ul>
+<li>SSO는 로그인을 한곳(IdP)에 맡기고, 각 서비스(SP)는 IdP가 서명한 '증명서'를 검증해 사용자를 받아들이는 구조입니다.</li>
+<li>SAML은 XML 어설션을, OIDC는 JWT 형식의 ID 토큰을 증명서로 씁니다. 둘 다 핵심은 서명·발급자·수신자·유효시간 검증입니다.</li>
+<li>실제 사고는 암호가 깨져서가 아니라, 서명은 맞는데 '엉뚱한 부분'을 읽거나 검증 항목 하나를 빠뜨려서 일어났습니다.</li>
+</ul>
+<hr />
+<h2>■ SSO는 '로그인'이 아니라 '신뢰의 위임'입니다</h2>
+<p>SSO라는 이름 때문에 로그인 기술로 생각하기 쉽습니다.<br />
+실제로는 신뢰를 위임하는 기술에 가깝습니다.</p>
+<p>등장인물은 둘입니다.<br />
+로그인을 직접 처리하는 쪽이 IdP(Identity Provider, 신원 제공자)입니다. 사내 계정 시스템이나 Okta, Microsoft Entra 같은 서비스가 여기에 해당합니다.<br />
+사용자가 실제로 쓰려는 서비스는 SP(Service Provider, 서비스 제공자)라고 부릅니다. SAML 표준은 이를 각각 '주장하는 쪽'과 '믿고 쓰는 쪽'으로 정의합니다. OIDC에서는 같은 역할을 OP(OpenID Provider)와 RP(Relying Party)라는 이름으로 부릅니다.</p>
+<p>예전엔 서비스마다 비밀번호를 따로 받아 저장했습니다.<br />
+지금은 SP가 비밀번호를 아예 보지 않습니다. IdP가 "이 사람은 방금 인증을 마친 kim@company.com입니다"라는 증명서를 발급하고, SP는 그 증명서의 서명만 확인합니다.</p>
+<p>이 구조가 성립하려면 미리 맺어 둔 약속이 필요합니다.<br />
+IdP의 서명용 공개키, 각자의 식별자(EntityID 또는 client_id), 증명서를 받을 주소(콜백 URL)를 사전에 교환해 둡니다. SAML에서는 XML 메타데이터 파일로, OIDC에서는 <code>.well-known/openid-configuration</code> 디스커버리 문서로 이 정보를 주고받습니다.</p>
+<p>두 번째 서비스부터 로그인 창이 뜨지 않는 이유도 여기에 있습니다.<br />
+사용자가 이미 IdP와 세션을 맺어 두었기 때문에, IdP는 다시 묻지 않고 새 증명서만 발급해 줍니다.</p>
+<p><img alt="SSO 페더레이션 구조 — 사용자 브라우저, IdP, 여러 SP와 사전 신뢰 약속" src="./images/body-1.png" /></p>
+<hr />
+<h2>■ SAML — 2005년에 완성된 XML 증명서</h2>
+<p>SAML 2.0은 2005년 3월 OASIS 표준으로 승인됐습니다.<br />
+SAML 1.1, 리버티 얼라이언스의 ID-FF 1.2, 대학가에서 쓰던 Shibboleth 1.3이 하나로 합쳐진 결과입니다.<br />
+지금도 기업용 SaaS의 '엔터프라이즈 SSO' 메뉴에서 가장 흔히 보이는 방식입니다.</p>
+<p>SAML의 증명서를 어설션(Assertion)이라고 부릅니다.<br />
+XML 문서 안에 다음과 같은 항목이 들어갑니다.</p>
+<ul>
+<li><strong>Issuer</strong>: 누가 발급했는가(IdP의 식별자)</li>
+<li><strong>Subject / NameID</strong>: 누구에 대한 증명인가</li>
+<li><strong>Conditions</strong>: 언제부터 언제까지 유효한가(NotBefore, NotOnOrAfter), 그리고 누구를 위한 것인가(AudienceRestriction)</li>
+<li><strong>SubjectConfirmationData</strong>: 어느 주소로 배달돼야 하는가(Recipient), 어떤 요청에 대한 답인가(InResponseTo)</li>
+<li><strong>AuthnStatement / AttributeStatement</strong>: 어떻게 인증했는지, 이름·부서 같은 속성은 무엇인지</li>
+</ul>
+<p>가장 흔한 흐름은 SP가 먼저 요청하는 'SP-initiated' 방식입니다.</p>
+<ol>
+<li>사용자가 SP의 보호된 페이지에 접근합니다.</li>
+<li>SP는 인증 요청(AuthnRequest)을 만들어 브라우저를 IdP로 302 리다이렉트합니다.</li>
+<li>IdP가 필요하면 로그인을 받고, 서명된 어설션을 담은 응답을 만듭니다.</li>
+<li>IdP는 이 응답을 숨은 입력값으로 넣은 HTML 폼을 브라우저에 내려보냅니다. 폼은 자바스크립트로 자동 제출됩니다.</li>
+<li>브라우저가 SP의 ACS(Assertion Consumer Service) 주소로 응답을 POST합니다.</li>
+<li>SP는 어설션을 검증한 뒤 자체 세션을 만들고, 원래 가려던 페이지로 보냅니다.</li>
+</ol>
+<p><img alt="SAML SP-initiated SSO 6단계 흐름도" src="./images/body-2.png" /></p>
+<hr />
+<h2>■ 바인딩 — 같은 메시지, 다른 운반 수단</h2>
+<p>SAML에서 '바인딩'은 메시지를 HTTP에 싣는 방법을 뜻합니다.<br />
+흐름도의 2단계와 5단계가 서로 다른 바인딩을 쓰는 데에는 이유가 있습니다.</p>
+<p><strong>HTTP-Redirect 바인딩</strong>은 메시지를 DEFLATE로 압축하고 base64로 인코딩한 뒤 URL 쿼리 파라미터(SAMLRequest)에 넣습니다.<br />
+짧은 인증 요청에는 잘 맞습니다. 다만 URL 길이에는 한계가 있습니다.<br />
+그래서 SAML 프로필 규격은 SSO 응답을 보낼 때 이 바인딩을 "사용해서는 안 된다(MUST NOT)"고 못 박았습니다. 서명과 속성이 붙은 응답은 금세 길어지기 때문입니다.</p>
+<p><strong>HTTP-POST 바인딩</strong>은 메시지를 base64로 인코딩해 HTML 폼의 숨은 필드(SAMLResponse)에 담습니다.<br />
+브라우저가 그 폼을 대신 제출하므로 길이 제약이 사실상 없습니다.<br />
+대신 메시지가 사용자 브라우저를 그대로 통과합니다. 규격이 "POST 바인딩을 쓰면 응답 안의 어설션은 반드시 서명돼야 한다"고 정한 이유가 이것입니다. 중간에서 누가 보고 고칠 수 있다는 전제를 깔고 설계한 셈입니다.</p>
+<p><strong>HTTP-Artifact 바인딩</strong>은 메시지 대신 44바이트짜리 참조값(SAMLart)만 브라우저로 넘깁니다.<br />
+SP는 그 참조값을 들고 IdP에 서버 대 서버 SOAP 요청(ArtifactResolve)을 보내 실제 응답을 받아 옵니다.<br />
+본문이 브라우저를 거치지 않아 어설션 서명이 선택 사항이 되지만, SP에서 IdP로 가는 백채널을 따로 열어야 하는 부담이 있습니다.</p>
+<p><img alt="SAML HTTP-Redirect, HTTP-POST, HTTP-Artifact 바인딩 비교 표" src="./images/body-3.png" /></p>
+<hr />
+<h2>■ OIDC — OAuth 위에 얹은 JSON 신분증</h2>
+<p>OpenID Connect(OIDC)는 2014년 2월 26일 최종 규격이 나왔습니다.<br />
+2024년에는 Core를 포함한 9개 규격이 ISO/IEC 26131~26139라는 국제표준 번호를 받았습니다.</p>
+<p>OIDC는 권한 위임 규약인 OAuth 2.0 위에 '인증' 한 층을 더한 것입니다.<br />
+OAuth의 액세스 토큰은 "이 앱이 무엇을 해도 되는가"를 말합니다. OIDC가 추가한 ID 토큰은 "이 사용자가 누구이고, 언제 어떻게 인증했는가"를 말합니다.<br />
+SAML 어설션의 자리를 JWT 형식의 ID 토큰이 대신한다고 보시면 됩니다.</p>
+<p>ID 토큰에 반드시 들어가는 클레임은 다섯 개입니다.</p>
+<ul>
+<li><strong>iss</strong>: 발급자(https URL)</li>
+<li><strong>sub</strong>: 발급자 안에서 고유하고 재할당되지 않는 사용자 식별자(최대 255자)</li>
+<li><strong>aud</strong>: 이 토큰을 받을 RP의 client_id</li>
+<li><strong>exp / iat</strong>: 만료 시각과 발급 시각</li>
+</ul>
+<p>여기에 상황에 따라 nonce(재전송 방지용 일회 값), auth_time(실제 인증 시각), acr·amr(인증 수준과 방법)이 붙습니다.</p>
+<p>현재 권장 흐름은 인가 코드(Authorization Code) 방식입니다.<br />
+브라우저는 짧은 일회용 코드만 받아 RP에 전달하고, RP가 서버 측에서 토큰 엔드포인트에 직접 접속해 ID 토큰을 받아 옵니다.<br />
+2025년 1월 나온 OAuth 보안 모범 사례 RFC 9700은 토큰을 브라우저 주소로 바로 내려주는 암묵적(Implicit) 방식을 쓰지 말라고 권고합니다. 공개 클라이언트에는 PKCE를 필수로 요구합니다.</p>
+<p>SAML과 비교하면 차이가 선명합니다.<br />
+SAML은 XML과 XML 서명을 쓰고, OIDC는 JSON과 JWT 서명을 씁니다. SAML에는 표준화된 갱신(refresh) 수단이 없지만, OIDC는 OAuth의 리프레시 토큰을 그대로 물려받았습니다.</p>
+<hr />
+<h2>■ 받는 쪽이 반드시 확인해야 할 것들</h2>
+<p>SSO 보안의 대부분은 SP(RP) 쪽 검증에서 결정됩니다.<br />
+SAML과 OIDC는 형식이 달라도 확인할 질문은 거의 같습니다.</p>
+<p><strong>① 진짜 IdP가 서명했는가.</strong><br />
+미리 받아 둔 IdP의 키로 서명을 검증합니다. 메시지 안에 함께 실려 온 키(KeyInfo)를 믿으면 안 됩니다. OWASP는 키를 로컬에 저장하고 문서 속 KeyInfo는 무시하라고 권합니다. SHA-1 같은 약한 알고리즘도 거부해야 합니다.</p>
+<p><strong>② 나를 위해 발급된 것인가.</strong><br />
+SAML은 AudienceRestriction이 내 EntityID인지, OIDC는 aud에 내 client_id가 들어 있는지 봅니다.<br />
+이 검사를 빼면 같은 IdP를 쓰는 다른 서비스용 증명서로 내 서비스에 들어오는 길이 열립니다. OIDC 규격은 신뢰하지 않는 다른 audience가 함께 들어 있어도 거부하라고 적고 있습니다.</p>
+<p><strong>③ 내가 요청한 것에 대한 답인가.</strong><br />
+SAML의 InResponseTo는 내가 보낸 AuthnRequest의 ID와 같아야 합니다. OIDC에서는 nonce가 그 역할을 합니다.<br />
+요청과 응답을 묶지 않으면 공격자가 자기 계정의 증명서를 피해자 브라우저에 밀어 넣는 '로그인 CSRF'가 가능해집니다.</p>
+<p><strong>④ 올바른 주소로, 유효한 시간에 왔는가.</strong><br />
+Recipient·Destination이 실제 ACS 주소와 정확히 일치하는지, NotBefore·NotOnOrAfter(또는 exp) 범위 안인지 확인합니다. 서버 시계를 공통 시간원에 맞춰 두는 것도 검증의 일부입니다.</p>
+<p><strong>⑤ 이미 한 번 쓰인 것은 아닌가.</strong><br />
+SAML 프로필 규격은 POST 바인딩일 때 SP가 사용된 어설션 ID를 유효기간 동안 보관해 재전송(replay)을 막으라고 요구합니다.<br />
+가로챈 어설션을 유효시간 안에 다시 제출하는 공격을 막는 장치입니다.</p>
+<p><strong>⑥ 사용자를 무엇으로 식별하는가.</strong><br />
+OIDC에서 사용자를 가리키는 고정 값은 iss와 sub의 조합입니다.<br />
+이메일이나 preferred_username은 바뀔 수 있습니다. 규격도 preferred_username이 고유하다고 기대해서는 안 된다고 명시합니다.</p>
+<p><img alt="SP와 RP가 확인해야 할 SAML·OIDC 검증 체크리스트 6가지" src="./images/body-4.png" /></p>
+<hr />
+<h2>■ 실제로 뚫린 자리 — 암호가 아니라 '해석'이었습니다</h2>
+<p>SSO 사고 기록을 보면 흥미로운 공통점이 있습니다.<br />
+RSA나 해시 함수가 깨진 사례는 거의 없습니다. 서명은 멀쩡한데, 프로그램이 서명된 부분과 다른 곳을 읽은 경우가 대부분입니다.</p>
+<p><strong>XML 서명 래핑(XSW), 2012년.</strong><br />
+보훔 루르 대학 연구진은 USENIX Security 2012에서 주요 SAML 프레임워크 14개를 분석했습니다. 그중 11개에서 치명적인 서명 래핑 취약점이 나왔습니다. Salesforce, IBM 보안 게이트웨이, OpenSAML 등이 포함됐습니다.<br />
+원리는 이렇습니다. XML 서명은 ID로 지정한 요소 하나를 덮습니다. 공격자는 원래 서명된 어설션을 문서 안 다른 위치로 옮겨 숨기고, 원래 자리에는 위조한 어설션을 넣습니다.<br />
+서명 검증 모듈은 ID를 따라가 원본을 찾으니 "서명 정상"이라고 답합니다. 로그인 로직은 문서의 첫 번째 어설션, 즉 위조본을 읽습니다.<br />
+연구진이 제시한 처방은 "서명된 것만 본다(see-what-is-signed)"였습니다. 검증을 통과한 요소만 다음 단계로 넘기라는 뜻입니다.</p>
+<p><strong>XML 주석 절단, 2018년.</strong><br />
+CERT/CC는 2018년 2월, 여러 SAML 라이브러리가 노드 안의 XML 주석을 일관되지 않게 처리한다고 공지했습니다. 주석 뒤 텍스트가 잘려 나가는데, 서명은 정규화 과정에서 주석을 빼고 계산하므로 여전히 유효했습니다.<br />
+결과적으로 서명을 깨지 않고 사용자 이름을 바꿀 수 있었습니다. python-saml, ruby-saml, saml2-js, OmniAuth-SAML, Shibboleth의 C++ 구현 등에 CVE가 발급됐습니다.</p>
+<p><strong>ruby-saml, 2024~2025년.</strong><br />
+2024년 9월 공개된 CVE-2024-45409는 IdP가 서명한 문서 하나만 있으면 임의의 사용자로 로그인할 수 있는 결함이었습니다. 위험도는 GitLab 취약점 DB 기준 9.8, 보도 기준 10.0으로 집계마다 다르지만, 어느 쪽이든 최고 등급입니다. GitLab은 긴급 패치를 냈고, IdP의 MFA로는 막을 수 없다며 GitLab 자체 2단계 인증을 권했습니다.<br />
+2025년 3월 GitHub 보안 연구팀은 같은 라이브러리에서 또 다른 우회(CVE-2025-25291, 25292)를 찾았습니다. 원인은 XML 파서를 두 개(REXML, Nokogiri) 함께 쓴 데 있었습니다. 해시를 계산한 파서와 기대값을 읽은 파서가 서로 다른 요소를 보고 있었던 것입니다.<br />
+연구팀은 "XML 서명을 쓰는 SAML을 안전하게 구현하는 일은 그보다 더 어렵다"고 적었습니다.</p>
+<p><img alt="XML 서명 래핑(XSW) 공격 원리 — 정상 응답과 래핑된 응답 비교" src="./images/body-5.png" /></p>
+<p><strong>OIDC도 예외는 아닙니다.</strong><br />
+2023년 6월 공개된 'nOAuth'는 서명 문제가 아니라 식별자 문제였습니다. Azure AD 멀티테넌트 앱에서 email 클레임은 사용자가 바꿀 수 있고 검증되지 않은 값이었습니다.<br />
+공격자가 자기 테넌트에서 이메일을 피해자 주소로 바꾸면, 이메일 기준으로 계정을 합치는 앱은 그대로 피해자 계정을 열어 주었습니다. Microsoft는 이후 email·upn을 인가에 쓰지 말고 sub 같은 불변 식별자를 쓰라고 안내했습니다.</p>
+<p><strong>가장 근본적인 위험은 서명키 자체입니다.</strong><br />
+'골든 SAML'은 IdP(대표적으로 ADFS)의 토큰 서명용 개인키를 훔쳐, 원하는 사용자의 어설션을 직접 만들어 내는 기법입니다. CyberArk가 2017년 경고했고, 2020년 SolarWinds 공급망 공격에서 실제로 쓰였습니다.<br />
+이 경우 비밀번호도 MFA도 소용이 없습니다. 키를 교체하기 전까지 공격자는 정상 발급자와 구별되지 않습니다.<br />
+SSO가 '모든 문을 여는 열쇠 하나'를 만든다는 사실을 가장 극적으로 보여 준 사례입니다.</p>
+<hr />
+<h2>■ SAML과 OIDC, 무엇을 고를까</h2>
+<p>Microsoft의 Entra 결정 가이드는 두 프로토콜 모두 안전하고 완전히 지원된다고 전제합니다. 그러면서 "확실하지 않다면 새 SaaS 개발에는 OIDC를 기본으로" 하라고 권합니다.</p>
+<p>OIDC가 어울리는 경우는 이렇습니다.<br />
+새로 만드는 클라우드 서비스, 모바일 앱과 SPA, 여러 고객사를 받는 멀티테넌트 SaaS입니다. JSON과 REST 기반이라 구현이 단순하고, 디스커버리 문서 덕분에 고객사 연동도 자동화하기 쉽습니다.</p>
+<p>SAML이 여전히 필요한 경우도 분명합니다.<br />
+기업 고객이 SAML을 요구하거나, 고객사 IdP가 OIDC를 지원하지 않거나, 규정과 조달 요건에 SAML이 명시된 경우입니다. 이미 잘 돌아가는 SAML 연동을 굳이 걷어낼 이유도 없습니다.<br />
+고객 환경이 섞여 있다면 둘 다 지원하는 것이 현실적인 답입니다. 실제로 많은 조직이 두 방식을 함께 운영합니다.</p>
+<p>어느 쪽을 고르든 직접 구현은 권하지 않습니다.<br />
+위 사고들은 모두 '검증 코드를 직접 짠 곳'에서 났습니다. 널리 쓰이고 꾸준히 패치되는 라이브러리나 관리형 서비스를 쓰고, 보안 공지를 구독해 두는 편이 안전합니다.</p>
+<p><img alt="SAML과 OIDC 선택 기준 비교 표" src="./images/body-6.png" /></p>
+<hr />
+<h2>■ 운영에서 놓치기 쉬운 것들</h2>
+<p>선택과 구현만큼 운영도 중요합니다.</p>
+<ul>
+<li><strong>IdP-initiated SSO는 가능하면 끕니다.</strong> 요청 없이 날아오는 응답에는 InResponseTo가 없어 로그인 CSRF를 막을 수단이 하나 줄어듭니다. OWASP는 비활성화를 모범 사례로 꼽습니다.</li>
+<li><strong>RelayState와 redirect URI는 허용 목록으로 묶습니다.</strong> 그렇지 않으면 로그인 직후 공격자 사이트로 보내는 오픈 리다이렉트가 됩니다. RFC 9700은 리다이렉트 URI를 정확한 문자열로 비교하라고 요구합니다.</li>
+<li><strong>여러 IdP를 붙인다면 발급자를 구분합니다.</strong> 응답이 어느 IdP에서 왔는지 혼동시키는 '믹스업 공격'을 막기 위해 RFC 9700은 응답의 iss 파라미터(RFC 9207)를 확인하라고 권합니다.</li>
+<li><strong>로그아웃까지 설계합니다.</strong> SSO는 로그인보다 로그아웃이 어렵습니다. SAML의 Single Logout, OIDC의 Back-Channel Logout처럼 IdP가 각 서비스 세션을 함께 끊는 방식을 검토해야 합니다. OIDC Back-Channel Logout은 브라우저를 거치지 않고 서버끼리 로그아웃 토큰을 주고받아 더 확실하지만, 그만큼 각 서비스가 세션 종료를 직접 구현해야 합니다.</li>
+<li><strong>서명키를 보물처럼 다룹니다.</strong> IdP 서명키 보관, 정기 교체, 유출 시 즉시 교체 절차를 마련해 두어야 골든 SAML 같은 상황에서 피해 기간을 줄일 수 있습니다.</li>
+</ul>
+<hr />
+<p>정리하면 이렇습니다.<br />
+SAML과 OIDC는 9년의 시차와 XML·JSON이라는 형식 차이를 두고 있지만, 같은 질문에 답하는 기술입니다. 누가 서명했는가, 누구를 위한 것인가, 내가 요청한 것인가, 아직 유효한가, 이미 쓰인 것은 아닌가.<br />
+한계도 분명합니다. SSO는 편리함만큼 위험을 한곳에 모읍니다. IdP와 서명키가 뚫리면 연결된 모든 서비스가 함께 열립니다.</p>
+<p>"서명이 맞다는 것과, 내가 읽은 내용이 서명된 내용이라는 것은 다른 문제다."<br />
+지난 십여 년의 SSO 사고를 한 문장으로 줄이면 이렇게 됩니다.</p>
+<p>SSO를 도입하는 것이 결국 안전하냐고 물으신다면, 검증을 끝까지 챙긴다는 전제에서만 그렇다고 답하겠습니다.</p>
+<hr />
+<h2>참고자료</h2>
+<ol>
+<li>OASIS, SAML V2.0 Technical Overview — <a href="https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-tech-overview-2.0.html">https://docs.oasis-open.org/security/saml/Post2.0/sstc-saml-tech-overview-2.0.html</a></li>
+<li>OASIS, Profiles for the OASIS SAML V2.0 — <a href="https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf">https://docs.oasis-open.org/security/saml/v2.0/saml-profiles-2.0-os.pdf</a></li>
+<li>Wikipedia, SAML 2.0 — <a href="https://en.wikipedia.org/wiki/SAML_2.0">https://en.wikipedia.org/wiki/SAML_2.0</a></li>
+<li>OpenID Foundation, OpenID Connect Core 1.0 — <a href="https://openid.net/specs/openid-connect-core-1_0.html">https://openid.net/specs/openid-connect-core-1_0.html</a></li>
+<li>OpenID Foundation, OpenID Connect Back-Channel Logout 1.0 — <a href="https://openid.net/specs/openid-connect-backchannel-1_0.html">https://openid.net/specs/openid-connect-backchannel-1_0.html</a></li>
+<li>OpenID Foundation, 10 Years On: OpenID Connect Published as an ISO/IEC Spec — <a href="https://openid.net/10-years-on-openidconnect-published-as-iso-spec/">https://openid.net/10-years-on-openidconnect-published-as-iso-spec/</a></li>
+<li>IETF, RFC 9700: Best Current Practice for OAuth 2.0 Security — <a href="https://www.rfc-editor.org/rfc/rfc9700.html">https://www.rfc-editor.org/rfc/rfc9700.html</a></li>
+<li>IETF, RFC 9207: OAuth 2.0 Authorization Server Issuer Identification — <a href="https://www.rfc-editor.org/rfc/rfc9207">https://www.rfc-editor.org/rfc/rfc9207</a></li>
+<li>Somorovsky et al., On Breaking SAML: Be Whoever You Want to Be (USENIX Security 2012) — <a href="https://usenix.org/system/files/conference/usenixsecurity12/sec12-final91.pdf">https://usenix.org/system/files/conference/usenixsecurity12/sec12-final91.pdf</a></li>
+<li>CERT/CC, VU#475445 — <a href="https://www.kb.cert.org/vuls/id/475445">https://www.kb.cert.org/vuls/id/475445</a></li>
+<li>GitHub Blog, Sign in as anyone: Bypassing SAML SSO authentication with parser differentials — <a href="https://github.blog/security/vulnerability-research/sign-in-as-anyone-bypassing-saml-sso-authentication-with-parser-differentials/">https://github.blog/security/vulnerability-research/sign-in-as-anyone-bypassing-saml-sso-authentication-with-parser-differentials/</a></li>
+<li>GitLab Advisory Database, CVE-2024-45409 — <a href="https://advisories.gitlab.com/gem/ruby-saml/CVE-2024-45409/">https://advisories.gitlab.com/gem/ruby-saml/CVE-2024-45409/</a></li>
+<li>SecurityWeek, GitLab Patches Critical Authentication Bypass Vulnerability — <a href="https://www.securityweek.com/gitlab-patches-critical-authentication-bypass-vulnerability/">https://www.securityweek.com/gitlab-patches-critical-authentication-bypass-vulnerability/</a></li>
+<li>OWASP, SAML Security Cheat Sheet — <a href="https://cheatsheetseries.owasp.org/cheatsheets/SAML_Security_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/SAML_Security_Cheat_Sheet.html</a></li>
+<li>Dark Reading, SolarWinds Campaign Focuses Attention on 'Golden SAML' Attack Vector — <a href="https://www.darkreading.com/cyberattacks-data-breaches/solarwinds-campaign-focuses-attention-on-golden-saml-attack-vector">https://www.darkreading.com/cyberattacks-data-breaches/solarwinds-campaign-focuses-attention-on-golden-saml-attack-vector</a></li>
+<li>Descope, nOAuth: How Microsoft OAuth Misconfiguration Can Lead to Full Account Takeover — <a href="https://descope.com/blog/post/noauth">https://descope.com/blog/post/noauth</a></li>
+<li>Okta Security, Saying "No Thanks" to nOAuth — <a href="https://sec.okta.com/articles/2023/08/saying-no-thanks-noauth/">https://sec.okta.com/articles/2023/08/saying-no-thanks-noauth/</a></li>
+<li>Microsoft, SAML vs OIDC decision guide — <a href="https://docs.azure.cn/en-us/entra/identity/enterprise-apps/saml-vs-oidc-decision-guide">https://docs.azure.cn/en-us/entra/identity/enterprise-apps/saml-vs-oidc-decision-guide</a></li>
+<li>Auth0, SAML vs OpenID Connect (OIDC) — <a href="https://auth0.com/intro-to-iam/saml-vs-openid-connect-oidc">https://auth0.com/intro-to-iam/saml-vs-openid-connect-oidc</a></li>
+</ol>
+<p class="hashtags">#SSO #싱글사인온 #SAML #OIDC #OpenIDConnect #IdP #XML서명래핑 #인증보안 #페더레이션</p>
+
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
