@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>엔비디아 10-Q 제출 지연, 내부통제 중대한 취약점이 남긴 신뢰의 숙제 — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/news/industry/index.html">산업·IT/과학 뉴스</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">산업·IT 뉴스</span> <time class="date" datetime="2026-12-08">2026-12-08</time></div>
+    <h1>엔비디아 10-Q 제출 지연, 내부통제 중대한 취약점이 남긴 신뢰의 숙제</h1>
+    <p><img alt="엔비디아 10-Q 제출 지연과 내부통제 중대한 취약점 공시 대표 이미지" src="./images/industry-thumbnail.png" /></p>
+<p>엔비디아가 분기보고서(10-Q)를 기한 안에 내지 못했습니다. 이번 글에서는 이 공시가 무엇을 인정했는지, 왜 시장이 실적보다 무겁게 받아들이는지, 앞으로 어떤 갈림길이 남았는지를 정리해 보겠습니다.</p>
+<p><strong>세 줄 요약</strong></p>
+<ul>
+<li>엔비디아는 12월 4일(미국 시각) 10-Q 지연 통지(NT 10-Q)를 내고, 재무보고 내부통제에 '중대한 취약점'이 있다고 밝혔습니다.</li>
+<li>과거 재무제표에 오류는 없다고 했지만, 지난 회계연도 내부통제 결론과 감사인 PwC의 내부통제 감사의견은 더 이상 신뢰하지 말라고 했습니다.</li>
+<li>5일 연장 기한인 12월 9일 안에 제출하느냐가 첫 분수령입니다. 12월 8일(한국 시각) 현재 제출 소식은 아직 없습니다.</li>
+</ul>
+<hr />
+<h2>■ 무슨 일이 있었나 — 20년 만의 분기보고서 지연</h2>
+<p>미국 동부 시각 12월 4일 금요일 오후 4시 45분 무렵이었습니다. 엔비디아는 미 증권거래위원회(SEC)에 Form 12b-25, 흔히 NT 10-Q라 부르는 지연 제출 통지서를 냈습니다. 대상은 10월 25일 끝난 2027 회계연도 3분기 보고서입니다. 서명자는 콜레트 크레스 최고재무책임자(CFO)였습니다.</p>
+<p>엔비디아 같은 대형 상장사는 분기가 끝나고 40일 안에 10-Q를 내야 합니다. 통지서를 내면 5일이 더 주어집니다. 새 기한은 12월 9일(수)입니다. 이 안에만 내면 제때 낸 것으로 간주됩니다.</p>
+<p>분기보고서 지연은 2006년 9월 이후 처음입니다. 당시는 스톡옵션 부여 관행 검토가 원인이었고, 결국 재무제표를 다시 작성했습니다.</p>
+<p>번복의 모양새도 시장을 불편하게 했습니다. 크레스 CFO는 불과 며칠 전 UBS 콘퍼런스에서 보고서가 "상당히 완료된 단계"이며 기한 안에 낼 것이라고 말했습니다. 실적 자체는 11월 17일에 이미 발표했고, 그동안은 실적 발표일에 10-Q를 함께 내 왔습니다. 숫자는 나왔는데 그 숫자를 담을 공식 보고서가 멈춰 선 셈입니다.</p>
+<p><img alt="11월 8일 이사회 조사 착수부터 12월 9일 10-Q 연장 기한까지 엔비디아 사태 타임라인" src="./images/industry-body-1.png" /></p>
+<hr />
+<h2>■ 회사가 인정한 '중대한 취약점' 세 가지</h2>
+<p>통지서의 핵심은 지연 그 자체보다 이유에 있습니다. 회사가 스스로 밝힌 취약점은 세 갈래입니다.</p>
+<p>첫째, 통제 환경입니다. 고위 경영진이 행동강령과 이해충돌 정책이 요구하는 대로 이해충돌 가능성이 있는 관계를 신고하지 않았습니다. 통지서는 경영진이 "적절한 톤 앳 더 톱(tone at the top)"을 세우지 못했다고 적었습니다. 조직의 윤리 기준은 꼭대기에서 정해진다는 뜻의 회계 용어입니다.</p>
+<p>둘째, 정보 전달입니다. 그런 관계 정보가 재무 담당 조직과 공시위원회에 제때 닿지 않았습니다. 그래서 특수관계자 공시 등 회계·공시 영향을 평가할 기회 자체가 없었다는 것입니다.</p>
+<p>셋째, 내부고발 처리입니다. 전직 임원과 관련된 '스피크 업(Speak Up)' 핫라인 보고의 처리 결과가 적절한 곳으로 올라가지 않았습니다. 임원 관련 사안을 언제 위로 올려야 하는지에 대한 기준도 정책에 없었습니다.</p>
+<p><img alt="엔비디아가 공시한 내부통제 중대한 취약점 세 가지: 통제 환경, 정보 전달, 내부고발 처리" src="./images/industry-body-2.png" /></p>
+<p>회사는 이 취약점 때문에 이미 낸 재무제표가 잘못된 적은 없다고 했습니다. 11월 17일에 발표한 3분기 실적도 고치지 않았습니다. 다만 앞으로 중요한 왜곡이 생겨도 제때 걸러내지 못할 가능성이 있다고 인정했습니다.</p>
+<p>그리고 12월 3일, 감사위원회와 협의해 세 가지를 '더 이상 신뢰하지 말라'고 결정했습니다.</p>
+<ul>
+<li>2026년 1월 25일 기준 경영진의 '내부통제 유효' 결론</li>
+<li>PwC가 2026 회계연도 연차보고서(10-K)에 붙인 내부통제 감사보고서</li>
+<li>연차보고서와 올해 1·2분기 10-Q에 담긴 공시통제 결론</li>
+</ul>
+<hr />
+<h2>■ 왜 중요한가 — 숫자가 아니라 '숫자를 지키는 장치'의 문제</h2>
+<p>미국 상장사는 사베인스-옥슬리법(SOX) 404조에 따라 경영진이 매년 재무보고 내부통제를 평가합니다. 대형 상장사는 감사인이 그 평가를 다시 검증합니다. 엔비디아의 경우 그 검증자가 PwC였습니다.</p>
+<p>미국 상장회사회계감독위원회(PCAOB) 기준(AS 2201)은 '중대한 취약점'을 이렇게 정의합니다. 재무제표의 중요한 왜곡이 제때 예방되거나 발견되지 않을 '합리적 가능성'이 있는 통제상의 결함입니다. 그보다 가벼운 단계인 '유의한 미비점'과는 무게가 다릅니다. 중대한 취약점이 있으면 감사인은 내부통제에 대해 '부적정 의견'을 내야 합니다.</p>
+<p>여기서 구분해 둘 점이 있습니다. 엔비디아가 철회한 것은 '재무제표'가 아니라 '내부통제가 잘 작동한다는 결론'입니다. 매출이나 이익 숫자가 틀렸다는 고백은 아닙니다. 그러나 투자자에게는 숫자를 믿게 해 주던 장치가 비어 있었다는 고백에 가깝습니다.</p>
+<p>게리 겐슬러 전 SEC 위원장은 CNN에 공시와 회계에 대한 통제가 없다면 대중은 정보가 정확한지 알 수 없다는 취지로 말했습니다. 시장 분석가 대니얼 뉴먼(퓨처럼 그룹)은 이 상황을 "좋거나 정상으로 보이게 할 설명은 없다"고 표현했습니다.</p>
+<p><img alt="엔비디아가 신뢰를 철회한 내부통제 결론 세 가지와 유지되는 재무제표 비교 표" src="./images/industry-body-3.png" /></p>
+<hr />
+<h2>■ 배경 — 이사회 조사, 그리고 대만 출하 재검토</h2>
+<p>이번 공시의 뿌리는 11월 8일 시작된 이사회 독립 조사입니다. 언론 보도 뒤 독립이사들이 외부 로펌을 선임했습니다. 조사 범위는 넷입니다.</p>
+<ul>
+<li>젠슨 황 CEO와 싱가포르 고객사 메가스피드 인터내셔널 전직 임원의 관계가 미국 법이나 회사 정책에 어긋나는지</li>
+<li>황 CEO와 직원들의 관계를 둘러싼 정책 위반 의혹</li>
+<li>아제이 푸리 전 전 세계 현장영업 총괄(EVP)과 슈퍼마이크로 전직 영업 책임자의 관계</li>
+<li>수출통제 규정 위반 가능성</li>
+</ul>
+<p>황 CEO는 이 조사 와중인 11월 11일 물러났다가 11월 23일 이사회 결정으로 복귀했습니다. 12월 3일에는 상원 은행위원회에 출석했습니다. 앞선 경과는 이미 다룬 바 있어 여기서는 줄이겠습니다.</p>
+<p>새로 드러난 대목은 대만입니다. 엔비디아는 대만에서 이뤄진 '통제 대상 제품' 일부 출하가 미국 규정에 맞았는지 재평가하고 있다고 밝혔습니다. 회계와 재무보고에 미칠 영향까지 포함해서입니다. 최근 의회 청문 이후 기존 공시도 다시 들여다보고 있습니다.</p>
+<p>대만의 무게는 가볍지 않습니다. 블룸버그에 따르면 지난 분기 대만 본사 고객 매출은 약 303억 달러로, 전체 매출 1,158억 달러의 4분의 1이 넘습니다. 엔비디아는 1년 전부터 지역 매출을 청구지가 아닌 고객 본사 기준으로 집계해 왔습니다. 대만 정부도 첨단 칩 수출통제 확대를 검토하고, 제3국을 거친 우회 수출 단속에 미국과 협력하겠다고 밝혔습니다.</p>
+<p>규제 당국의 시선은 이미 와 있었습니다. 로이터는 11월 SEC 집행국이 엔비디아의 회계 문제를 들여다보고 있다고 소식통을 인용해 보도했습니다. SEC는 논평을 거부했습니다. 법원에는 11월 9일 증권 집단소송(Kistenmacher v. NVIDIA)이 제기됐고, 비슷한 소송 두 건이 같은 판사에게 배당됐습니다.</p>
+<p>분명히 해 둘 사실이 있습니다. 지금까지 이 사안으로 위법 혐의가 확정되거나 기소된 사람은 없습니다. 이사회 조사는 결론이 나지 않았고, 소송의 주장도 입증되지 않은 상태입니다. 조사가 진행 중이라는 사실이 곧 위법의 증거는 아닙니다.</p>
+<hr />
+<h2>■ 쟁점 — 회사 설명과 비판 사이</h2>
+<p>회사 쪽 설명은 일관됩니다. 과거 재무제표에 오류가 없고, 3분기 숫자도 그대로이며, 연장 기한 안에 보고서를 내겠다는 것입니다. 실적 자체도 견고합니다. 3분기 매출은 1,158억 달러로 1년 전보다 103% 늘었습니다.</p>
+<p>비판은 '누가 감시자를 감시했느냐'에 모입니다. 취약점의 내용이 모두 최고경영진의 신고 의무와 내부고발 처리에 걸려 있기 때문입니다. 숫자가 맞았다는 것과 숫자를 지키는 구조가 건전했다는 것은 다른 이야기입니다.</p>
+<p>예전엔 엔비디아의 리스크라면 수요, 경쟁, 수출 규제를 꼽았습니다. 지금은 지배구조와 공시 신뢰가 그 목록 맨 위에 올라왔습니다.</p>
+<p>시장 반응은 이를 그대로 보여 줍니다. 엔비디아 주가는 12월 4일 7.81% 내린 138.81달러로 마감했고, 통지서 공개 뒤 시간외에서 3% 안팎 더 밀렸습니다. 다음 거래일인 7일에도 5.72% 떨어진 130.87달러로 끝났습니다. 이틀 낙폭이 13%를 넘습니다. 씨티그룹은 목표주가를 240달러에서 190달러로 내리면서도 매수 의견은 유지했습니다. 댄 아이브스(요크빌)는 "10-Q가 곧 제출되는 것이 중요하다"며 해소 전까지 주가가 '페널티 박스'에 갇혀 있을 것이라고 봤습니다.</p>
+<hr />
+<h2>■ 한국 반도체에는 어떤 신호인가</h2>
+<p>엔비디아는 SK하이닉스와 삼성전자 고대역폭메모리(HBM)의 핵심 고객입니다. 그래서 엔비디아의 신뢰 문제는 한국 증시에 곧바로 번집니다.</p>
+<p>12월 4일 미국 필라델피아 반도체지수는 6.40% 떨어졌습니다. 이어 열린 7일 한국 증시에서 코스피는 장 초반 1.90% 오르며 출발했다가 하락으로 돌아서 0.34% 내린 5,223.94에 마감했습니다. 삼성전자는 1.75%, SK하이닉스는 1.52% 내렸고, 외국인은 5,863억원어치를 순매도했습니다. 키움증권 한지영 연구원은 황 CEO 복귀 이후 새 불확실성이 투자자의 피로감을 키우고 있다고 진단했습니다.</p>
+<p><img alt="엔비디아 10-Q 지연 공시 전후 엔비디아 주가, 필라델피아 반도체지수, 코스피와 삼성전자·SK하이닉스 수치" src="./images/industry-body-4.png" /></p>
+<p>다만 과장은 금물입니다. 한국 증시가 5% 급락한 4일(한국 시각)은 엔비디아 통지서가 나오기 전이었습니다. 그날의 주된 원인은 오픈AI 매출 정체 보도였습니다. 7일 하락에도 미국 FOMC를 앞둔 경계감, 중국 CXMT의 HBM3E 초기 수율이 기대보다 좋다는 모건스탠리 보고서 등 다른 요인이 겹쳤습니다. 엔비디아의 주문이나 HBM 구매 계획이 바뀌었다는 보도는 아직 없습니다. 지금 한국 공급망에 닿는 경로는 실물보다 심리와 밸류에이션 쪽이라고 보는 편이 정확합니다.</p>
+<hr />
+<h2>■ 전망 — 12월 9일, 그리고 그 이후</h2>
+<p>첫 관문은 12월 9일입니다. 시나리오는 대략 셋으로 나뉩니다.</p>
+<ol>
+<li><strong>기한 내 '깔끔한' 제출</strong>: 취약점과 개선 계획을 담아 제출. 불확실성은 상당 부분 걷힙니다.</li>
+<li><strong>기한 내 제출, 그러나 추가 공시</strong>: 특수관계자 주석, 수출통제 관련 우발부채, 위험요인이 새로 붙는 경우입니다. 대만 출하 재평가 결과가 관건입니다.</li>
+<li><strong>재지연</strong>: 나스닥 상장규정(5250(c)(1))상 적시 제출 의무 위반 통지를 받습니다. 금융 분석 매체 i10x의 해석에 따르면 60일 안에 이행 계획을 내야 하고, 재량 유예는 최장 180일입니다. 단축형 증권신고(S-3 일괄신고) 자격도 12개월간 잃게 됩니다.</li>
+</ol>
+<p>재지연이 곧 상장폐지를 뜻하지는 않습니다. 2024년 슈퍼마이크로도 보고서 지연으로 같은 규정 위반 통지를 받았지만 유예를 얻어 상장을 유지했습니다. i10x는 엔비디아의 10월 말 현금·유가증권이 535억 달러에 이르는 만큼 자금 위기가 아닌 비용과 속도의 문제라고 봤습니다.</p>
+<p><img alt="12월 9일 10-Q 제출 여부에 따른 세 가지 시나리오 다이어그램" src="./images/industry-body-5.png" /></p>
+<p>보고서가 나오더라도 살펴볼 것은 많습니다. 숫자가 11월 17일 발표와 같은지, 개선 계획에 책임자와 일정이 있는지, CEO·CFO 인증 문구에 단서가 붙는지가 먼저입니다. 감사인 교체(8-K 4.01항)나 재무제표 비신뢰(4.02항) 공시가 나오는지도 지켜볼 대목입니다.</p>
+<p>그 뒤에는 이사회 조사 결론, SEC 검토, 집단소송이 이어집니다. 집단소송의 대표원고 신청 기한은 2027년 1월 8일입니다. 수출통제 쟁점은 미국 상무부와 대만 당국의 판단에 달려 있습니다.</p>
+<hr />
+<p>정리하면 이렇습니다.</p>
+<p>이번 공시는 엔비디아의 실적이 아니라 신뢰의 회계를 다시 쓰게 했습니다. 매출이 두 배로 늘어도, 그 숫자를 지키는 장치가 비어 있었다면 시장은 할인을 요구합니다.</p>
+<p>"숫자가 맞았다"는 말만으로는 부족하고, "숫자를 지키는 구조가 고쳐졌다"는 증거가 필요합니다.</p>
+<p>엔비디아가 그 증거를 내놓을 수 있느냐고 물으신다면, 12월 9일의 보고서가 그 첫 답안지가 될 것입니다.</p>
+<blockquote>
+<p>이 글은 공개된 공시와 보도를 바탕으로 한 정보 제공용 해설이며, 특정 종목의 매수·매도를 권하는 투자 권유가 아닙니다. 투자 판단과 그 책임은 투자자 본인에게 있습니다.</p>
+</blockquote>
+<p class="hashtags">#엔비디아 #10Q #내부통제 #중대한취약점 #SOX404 #PwC #수출통제 #SK하이닉스 #삼성전자 #나스닥</p>
+
+<hr />
+<h3>참고자료</h3>
+<ol>
+<li>The Next Web, "Nvidia misses 10-Q deadline after finding 'material weaknesses' in controls" (2026-12-05) — <a href="https://thenextweb.com/news/nvidia-material-weaknesses-10-q-delay-puri-board-investigation" target="_blank" rel="noopener">https://thenextweb.com/news/nvidia-material-weaknesses-10-q-delay-puri-board-investigation</a></li>
+<li>StockTitan, NVIDIA NT 10-Q 공시 요약 (2026-12-04) — <a href="https://www.stocktitan.net/sec-filings/NVDA/nt-10-q-nvidia-corp-sec-filing-285c06990118.html" target="_blank" rel="noopener">https://www.stocktitan.net/sec-filings/NVDA/nt-10-q-nvidia-corp-sec-filing-285c06990118.html</a></li>
+<li>StockAnalysis, "Nvidia delays its 10-Q and reports material weaknesses" (2026-12-04) — <a href="https://stockanalysis.com/news/nvidia-delays-10-q-material-weaknesses" target="_blank" rel="noopener">https://stockanalysis.com/news/nvidia-delays-10-q-material-weaknesses</a></li>
+<li>Hardware Busters, "Nvidia delays its 10-Q and says its financial controls failed" (2026-12-06) — <a href="https://hwbusters.com/news/nvidia-delays-its-10-q-and-says-its-financial-controls-failed-over-the-huang-probe/" target="_blank" rel="noopener">https://hwbusters.com/news/nvidia-delays-its-10-q-and-says-its-financial-controls-failed-over-the-huang-probe/</a></li>
+<li>Bloomberg Tax, "Nvidia Delays SEC Report, Adding New Dimension to Huang Scandal" (2026-12-05) — <a href="https://news.bloombergtax.com/financial-accounting/nvidia-to-delay-sec-report-in-wake-of-jensen-huang-scandal" target="_blank" rel="noopener">https://news.bloombergtax.com/financial-accounting/nvidia-to-delay-sec-report-in-wake-of-jensen-huang-scandal</a></li>
+<li>SCMP, "Nvidia crisis deepens as material weaknesses in financial controls emerge" (2026-12-05) — <a href="https://www.scmp.com/tech/big-tech/article/3376975/nvidia-crisis-deepens-material-weaknesses-financial-controls-emerge-delays-filing" target="_blank" rel="noopener">https://www.scmp.com/tech/big-tech/article/3376975/nvidia-crisis-deepens-material-weaknesses-financial-controls-emerge-delays-filing</a></li>
+<li>24/7 Wall St, "Nvidia Delays Its 10-Q and Says Past Internal-Control Sign-Offs Should No Longer Be Relied Upon" (2026-12-05) — <a href="https://247wallst.com/investing/2026/12/05/nvidia-delays-its-10-q-and-says-past-internal-control-sign-offs-should-no-longer-be-relied-upon/" target="_blank" rel="noopener">https://247wallst.com/investing/2026/12/05/nvidia-delays-its-10-q-and-says-past-internal-control-sign-offs-should-no-longer-be-relied-upon/</a></li>
+<li>Filing Insights, "NVIDIA's Late 10-Q" (2026-12-05) — <a href="https://filinginsights.substack.com/p/nvidias-late-10-q-what-the-sec-form" target="_blank" rel="noopener">https://filinginsights.substack.com/p/nvidias-late-10-q-what-the-sec-form</a></li>
+<li>i10x, "Nvidia Material Weakness and Late 10-Q: What December 9 Decides" (2026-12-05) — <a href="https://i10x.ai/news/analysis-nvidia-material-weakness-late-10-q-december-9" target="_blank" rel="noopener">https://i10x.ai/news/analysis-nvidia-material-weakness-late-10-q-december-9</a></li>
+<li>PCAOB, AS 2201 — <a href="https://pcaobus.org/oversight/standards/auditing-standards/details/AS2201" target="_blank" rel="noopener">https://pcaobus.org/oversight/standards/auditing-standards/details/AS2201</a></li>
+<li>Taipei Times(Bloomberg), Nvidia Taiwan 출하 재평가 (2026-12-06) — <a href="https://taipeitimes.com/News/front/archives/2026/12/06/2003868960" target="_blank" rel="noopener">https://taipeitimes.com/News/front/archives/2026/12/06/2003868960</a></li>
+<li>The Standard(Reuters), "Nvidia's accounting is a focus of US SEC investigation" (2026-11-21) — <a href="https://www.thestandard.com.hk/finance/article/349180/Nvidias-accounting-is-a-focus-of-US-SEC-investigation-sources-say" target="_blank" rel="noopener">https://www.thestandard.com.hk/finance/article/349180/Nvidias-accounting-is-a-focus-of-US-SEC-investigation-sources-say</a></li>
+<li>OpenClassActions, Nvidia securities class action — <a href="https://openclassactions.com/lawsuits/nvidia-securities-class-action.php" target="_blank" rel="noopener">https://openclassactions.com/lawsuits/nvidia-securities-class-action.php</a></li>
+<li>Motley Fool, "Stock Market Today, Dec. 7" (2026-12-07) — <a href="https://www.fool.com/coverage/stock-market-today/2026/12/07/stock-market-today-dec-7-nvidia-falls-after-delayed-10-q-filing-discloses-material-internal-control-weaknesses/" target="_blank" rel="noopener">https://www.fool.com/coverage/stock-market-today/2026/12/07/stock-market-today-dec-7-nvidia-falls-after-delayed-10-q-filing-discloses-material-internal-control-weaknesses/</a></li>
+<li>TipRanks/Yahoo Finance, "Dan Ives Urges Nvidia to File 10-Q Soon" (2026-12-07) — <a href="https://finance.yahoo.com/markets/stocks/articles/dan-ives-urges-nvidia-file-205900089.html" target="_blank" rel="noopener">https://finance.yahoo.com/markets/stocks/articles/dan-ives-urges-nvidia-file-205900089.html</a></li>
+<li>Stocktwits, Futurum 뉴먼 발언 (2026-12-04) — <a href="https://stocktwits.com/news-articles/markets/equity/nvda-stock-drops-on-another-10-q-delay-no-explanation-will-make-it-look-good-says-futurum-chief-analyst/cN5I2dlR9sX" target="_blank" rel="noopener">https://stocktwits.com/news-articles/markets/equity/nvda-stock-drops-on-another-10-q-delay-no-explanation-will-make-it-look-good-says-futurum-chief-analyst/cN5I2dlR9sX</a></li>
+<li>위키트리, "엔비디아, 2006년 이후 처음 분기보고서 제때 못 냈다" (2026-12-05) — <a href="https://www.wikitree.co.kr/articles/1180624" target="_blank" rel="noopener">https://www.wikitree.co.kr/articles/1180624</a></li>
+<li>시사저널e, "[e마켓클로징] 엔비디아 악재에 반도체↓" (2026-12-07) — <a href="https://www.sisajournal-e.com/news/articleView.html?idxno=425612" target="_blank" rel="noopener">https://www.sisajournal-e.com/news/articleView.html?idxno=425612</a></li>
+<li>오피니언뉴스, "코스피, 0.34% 내린 5223.94 마감" (2026-12-07) — <a href="http://www.opinionnews.co.kr/news/articleView.html?idxno=148030" target="_blank" rel="noopener">http://www.opinionnews.co.kr/news/articleView.html?idxno=148030</a></li>
+<li>비즈워치, "엔비디아에 또 발목 잡힌 코스피" (2026-12-07) — <a href="https://news.bizwatch.co.kr/article/market/2026/12/07/0010" target="_blank" rel="noopener">https://news.bizwatch.co.kr/article/market/2026/12/07/0010</a></li>
+<li>세계일보, "삼성전자·SK하이닉스 6%대 급락" (2026-12-07) — <a href="https://www.segye.com/newsView/20261207500858" target="_blank" rel="noopener">https://www.segye.com/newsView/20261207500858</a></li>
+<li>BusinessWire, Super Micro Nasdaq 통지 관련 발표 (2024-11-20) — <a href="https://www.businesswire.com/news/home/20241120071117/en" target="_blank" rel="noopener">https://www.businesswire.com/news/home/20241120071117/en</a></li>
+</ol>
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
