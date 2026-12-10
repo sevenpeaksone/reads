@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WAF 작동 원리 — 웹 방화벽은 SQL 인젝션과 XSS를 어떻게 가려낼까 — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-11">2026-12-11</time></div>
+    <h1>WAF 작동 원리 — 웹 방화벽은 SQL 인젝션과 XSS를 어떻게 가려낼까</h1>
+    <p><img alt="WAF 작동 원리 — 웹 방화벽이 SQL 인젝션과 XSS를 가려내는 과정을 나타낸 대표 이미지" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 WAF(웹 애플리케이션 방화벽)가 수많은 HTTP 요청 가운데 SQL 인젝션과 XSS를 어떻게 골라내는지 정리해 보겠습니다.<br />
+배치 위치부터 요청 정규화, 시그니처와 이상점수, 오탐 튜닝, 우회와 한계, 그리고 SIEM·SOAR 연계까지 순서대로 짚습니다.</p>
+<p>먼저 요점 세 가지입니다.</p>
+<ul>
+<li>WAF는 웹 서버 앞에서 요청을 대신 받아 <strong>풀어서(정규화) 읽고, 규칙에 맞춰 점수를 매긴 뒤</strong> 통과·차단을 결정합니다.</li>
+<li>오픈소스 표준인 OWASP Core Rule Set(CRS)은 규칙 하나로 바로 막지 않고, 여러 규칙의 점수를 더해 합계가 <strong>임계값 5</strong>에 닿으면 차단합니다.</li>
+<li>WAF는 "알아보는 것만" 막습니다. 파라미터 바인딩과 출력 인코딩 같은 시큐어 코딩을 대신하지 못합니다.</li>
+</ul>
+<hr />
+<h2>■ WAF는 어디에 서 있는가</h2>
+<p>일반 네트워크 방화벽은 포트와 프로토콜을 봅니다.<br />
+WAF는 그 안쪽, 웹 요청의 <strong>내용</strong>을 봅니다.<br />
+URL 파라미터, 쿠키, 헤더, 요청 본문에 무엇이 실려 있는지를 읽는 것입니다.</p>
+<p>OWASP는 WAF를 "HTTP 대화에 규칙 집합을 적용하는 애플리케이션 방화벽"으로 정의합니다.<br />
+규칙이 주로 겨냥하는 대상이 바로 XSS와 SQL 인젝션입니다.</p>
+<p>가장 흔한 배치는 <strong>리버스 프록시</strong>입니다.<br />
+클라이언트는 웹 서버가 아니라 WAF에 먼저 접속하고, WAF가 검사를 마친 요청만 뒤쪽 서버로 넘깁니다.<br />
+일반 프록시가 클라이언트를 숨겨 준다면, WAF는 반대로 서버를 가려 주는 셈입니다.<br />
+HTTPS를 쓰더라도 WAF가 TLS를 종단하는 위치에 있으면 암호화가 풀린 내용을 검사할 수 있습니다.</p>
+<p>배치 방식은 이것만 있는 것은 아닙니다.<br />
+NSS Labs는 투명 브리지, 투명 리버스 프록시, 리버스 프록시의 세 가지로 나눕니다.<br />
+형태로 보면 장비형, 웹 서버 플러그인형(Apache·Nginx에 붙는 ModSecurity가 대표적), 클라우드형이 있습니다.<br />
+클라우드 WAF는 DNS나 프록시 설정만 바꿔 트래픽을 돌리면 되므로 도입이 가장 간단합니다.</p>
+<p><img alt="클라이언트와 웹 서버 사이에 리버스 프록시로 배치된 WAF와 SIEM으로 가는 로그 흐름 다이어그램" src="./images/body-1.png" /></p>
+<p>역사를 잠깐 짚으면, 전용 WAF는 1990년대 후반에 등장했습니다.<br />
+2002년에는 오픈소스 엔진 ModSecurity가 나와 WAF를 누구나 쓸 수 있는 기술로 만들었습니다.<br />
+이 엔진은 오랫동안 Trustwave가 관리했지만, Trustwave가 2024년 7월 1일부로 지원을 종료하면서 2024년 초부터 관리권이 OWASP로 넘어갔습니다.<br />
+CRS 프로젝트는 같은 규칙 문법을 쓰는 Go 기반 엔진 Coraza에도 힘을 싣고 있습니다.</p>
+<hr />
+<h2>■ 첫 번째 일 — 요청을 '풀어서' 읽기</h2>
+<p>WAF가 가장 먼저 하는 일은 검사가 아니라 <strong>정규화</strong>입니다.<br />
+같은 문자도 표현 방법이 여러 가지이기 때문입니다.</p>
+<p>예를 들어 꺾쇠 <code>&lt;</code> 는 URL 인코딩하면 <code>%3C</code> 가 됩니다.<br />
+여기서 <code>%</code> 자체를 한 번 더 인코딩하면 <code>%253C</code> 가 됩니다.<br />
+OWASP는 이것을 <strong>이중 인코딩</strong>이라 부르며, 입력을 한 번만 디코딩하는 보안 필터를 지나칠 수 있다고 설명합니다.<br />
+대문자와 소문자를 섞거나, SQL 주석으로 단어 사이를 끊거나, 공백 대신 탭을 넣는 것도 같은 계열의 회피입니다.</p>
+<p>그래서 ModSecurity 규칙에는 <strong>변환 함수</strong>(transformation function)가 붙습니다.<br />
+대표적인 것만 꼽아 보겠습니다.</p>
+<ul>
+<li><code>urlDecodeUni</code> — <code>%xx</code> 와 <code>%uXXXX</code> 형식을 모두 디코딩</li>
+<li><code>htmlEntityDecode</code> — <code>&amp;lt;</code>, <code>&amp;#x3C;</code> 같은 HTML 엔티티를 원래 문자로</li>
+<li><code>lowercase</code> — 모두 소문자로 통일</li>
+<li><code>replaceComments</code> — <code>/* ... */</code> 주석을 공백 하나로 치환</li>
+<li><code>compressWhitespace</code> — 탭·개행 등을 스페이스로 바꾸고 연속 공백을 하나로</li>
+<li><code>removeNulls</code> — 널 바이트 제거</li>
+</ul>
+<p>두 가지가 중요합니다.</p>
+<p>첫째, 변환은 원본이 아니라 <strong>메모리에 복사한 값</strong>에 적용됩니다.<br />
+실제 애플리케이션으로 넘어가는 요청은 바뀌지 않습니다.</p>
+<p>둘째, <strong>순서가 결과를 바꿉니다.</strong><br />
+ModSecurity 매뉴얼은 <code>t:urlDecode,t:lowercase</code> 처럼 먼저 디코딩하고 나서 소문자로 바꿔야 인코딩된 대문자까지 잡힌다고 예를 듭니다.<br />
+실제 CRS의 SQL 인젝션 규칙 942100은 <code>t:none,t:utf8toUnicode,t:urlDecodeUni,t:removeNulls</code> 순서로 값을 정리한 뒤 검사를 시작합니다.</p>
+<p><img alt="URL 디코딩, HTML 엔티티 디코딩, 소문자화, 주석·공백 정리를 거쳐 규칙 검사에 이르는 WAF 요청 정규화 파이프라인" src="./images/body-2.png" /></p>
+<p>이 원리는 클라우드 WAF도 똑같습니다.<br />
+AWS WAF는 URL_DECODE, HTML_ENTITY_DECODE, LOWERCASE, REPLACE_COMMENTS, SQL_HEX_DECODE 같은 '텍스트 변환'을 제공하고, 여러 개를 지정하면 적용 순서까지 정하게 합니다.<br />
+AWS 문서는 그 목적을 "공격자가 우회하려고 쓰는 특이한 형식을 걷어 내는 것"이라고 적고 있습니다.</p>
+<p>정규화가 허술하면 뒤에 아무리 정교한 규칙이 있어도 소용이 없습니다.<br />
+한 보안 실무서의 표현을 빌리면, 검사 전에 데이터를 <strong>가장 단순한 형태로 되돌리는 것</strong>이 출발점입니다.</p>
+<hr />
+<h2>■ 두 번째 일 — 시그니처로 공격의 모양을 찾기</h2>
+<p>정리된 값은 규칙과 대조됩니다.<br />
+ModSecurity 규칙의 기본 모양은 이렇습니다.</p>
+<pre><code>SecRule 변수 &quot;연산자&quot; &quot;변환, 액션&quot;
+</code></pre>
+<ul>
+<li><strong>변수</strong>: 어디를 볼지 (ARGS = 파라미터, REQUEST_COOKIES = 쿠키, REQUEST_HEADERS:User-Agent 등)</li>
+<li><strong>연산자</strong>: 무엇과 비교할지 (기본은 정규식 <code>@rx</code>)</li>
+<li><strong>변환</strong>: 앞에서 본 정규화</li>
+<li><strong>액션</strong>: 매치되면 무엇을 할지 (기록, 점수 가산, 차단 등)</li>
+</ul>
+<p>CRS 문서에 따르면 ModSecurity에는 변수 약 105개, 연산자 약 36개, 변환 약 35개, 액션 약 47개가 있습니다.<br />
+규칙은 요청 헤더·요청 본문·응답 헤더·응답 본문·로깅의 다섯 단계(phase) 가운데 하나에서 실행됩니다.</p>
+<h3>SQL 인젝션은 어떻게 알아보나</h3>
+<p>SQL 인젝션 탐지에는 크게 두 갈래가 있습니다.<br />
+Claroty의 연구팀 Team82는 WAF들의 동작을 분석해 이렇게 정리했습니다.</p>
+<ol>
+<li><strong>키워드 탐색</strong> — SQL 문법의 일부로 보이는 단어가 일정 수준 이상 나오는지 찾습니다.</li>
+<li><strong>문법 파싱</strong> — 입력의 일부를 실제 SQL로 해석해 보고, 말이 되는 SQL 구조가 나오면 공격으로 봅니다.</li>
+</ol>
+<p>두 번째 방식의 대표가 <strong>libinjection</strong>입니다.<br />
+입력을 SQL 토큰으로 쪼갠 뒤 "문자열, 연산자, 숫자, UNION, 키워드…" 같은 토큰 유형을 짧은 문자열로 이어 붙입니다.<br />
+이것을 '지문'(fingerprint)이라 부르고, 알려진 공격 지문 목록과 비교합니다.<br />
+정규식처럼 단어 하나하나를 외우는 것이 아니라 <strong>구조의 모양</strong>을 보는 방식입니다.</p>
+<p>CRS에서는 942100 규칙이 <code>@detectSQLi</code> 연산자로 libinjection을 호출합니다.<br />
+검사 대상은 쿠키, User-Agent, Referer, 파라미터 이름과 값, XML 본문까지입니다.<br />
+그 뒤로 942번대 수십 개의 정규식 규칙이 불리언 기반 공격, 시간 지연 함수, 주석으로 위장한 구문 등을 따로 살핍니다.</p>
+<h3>XSS는 어떻게 알아보나</h3>
+<p>XSS도 구조는 같습니다.<br />
+CRS 941100이 libinjection의 XSS 검사기(<code>@detectXSS</code>)를 쓰고, 941110은 스크립트 태그, 941120은 이벤트 핸들러 속성, 941130은 위험한 속성 패턴을 정규식으로 봅니다.<br />
+CRS 문서의 예시가 이 과정을 잘 보여 줍니다.<br />
+단순히 <code>&lt;script&gt;</code> 를 찾는 규칙은 쉽게 우회되고, 소문자화·공백 제거·HTML 엔티티 디코딩을 하나씩 더할 때마다 틈이 하나씩 메워집니다.</p>
+<hr />
+<h2>■ 세 번째 일 — 점수를 쌓아 판정하기 (이상점수)</h2>
+<p>예전 방식은 단순했습니다.<br />
+규칙 하나가 걸리면 그 자리에서 바로 막았습니다.<br />
+지금 CRS의 기본은 다릅니다.<br />
+규칙이 걸리면 <strong>점수만 더하고</strong>, 모든 요청 규칙을 다 돌린 뒤에 합계를 보고 결정합니다.</p>
+<p>이것이 CRS 3부터 기본이 된 <strong>이상점수</strong>(anomaly scoring) 방식입니다.<br />
+CRS 문서는 이를 탐지와 차단을 분리한 '협업 탐지'라고 설명합니다.</p>
+<p><img alt="시그니처 단독 차단 방식과 OWASP CRS 이상점수 방식을 판정 시점·차단 기준·로그 정보·장단점으로 비교한 표" src="./images/body-3.png" /></p>
+<p>점수 체계는 이렇습니다.</p>
+<table>
+<thead>
+<tr>
+<th>규칙 심각도</th>
+<th>더해지는 점수</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CRITICAL</td>
+<td>5</td>
+</tr>
+<tr>
+<td>ERROR</td>
+<td>4</td>
+</tr>
+<tr>
+<td>WARNING</td>
+<td>3</td>
+</tr>
+<tr>
+<td>NOTICE</td>
+<td>2</td>
+</tr>
+</tbody>
+</table>
+<p>기본 임계값은 <strong>요청(인바운드) 5, 응답(아웃바운드) 4</strong>입니다.<br />
+판정 순서는 네 단계입니다.</p>
+<ol>
+<li>모든 요청 규칙을 실행하며 점수를 더합니다.</li>
+<li>인바운드 합계가 5 이상이면 요청을 거부합니다. 이때 로그에 949110 "Inbound Anomaly Score Exceeded"가 남습니다.</li>
+<li>통과한 요청에 대해 응답 규칙을 실행합니다.</li>
+<li>아웃바운드 합계가 4 이상이면 응답을 내보내지 않습니다.</li>
+</ol>
+<p>임계값 5는 CRITICAL 하나면 바로 넘는 값입니다.<br />
+Microsoft Azure WAF 문서도 같은 숫자를 씁니다.<br />
+CRITICAL 하나면 차단, WARNING(3) 하나는 통과, WARNING에 NOTICE(2)가 더해지면 차단입니다.<br />
+학술 분석에 따르면 CRS의 SQL 인젝션 규칙 49개 중 42개(86%)가 CRITICAL입니다.<br />
+명백한 SQL 구문은 대체로 한 번에 걸린다는 뜻입니다.</p>
+<p><img alt="CRITICAL 5, ERROR 4, WARNING 3, NOTICE 2 점수가 쌓여 임계값 5에 닿으면 차단되는 이상점수 예시" src="./images/body-4.png" /></p>
+<p>이 방식의 장점은 판단 근거가 풍부하다는 점입니다.<br />
+하나의 요청이 어떤 규칙들에 몇 점씩 걸렸는지 전부 남기 때문에, 나중에 오탐인지 실제 공격인지 따지기가 훨씬 쉽습니다.</p>
+<h3>임계값을 올리고 싶을 때</h3>
+<p>오탐이 많으면 임계값을 10이나 20으로 올리고 싶어집니다.<br />
+CRS 문서는 이를 분명히 경고합니다.<br />
+기본값보다 높은 임계값을 계속 유지하면 상당수 공격이 CRS를 그대로 통과할 수 있다는 것입니다.<br />
+임계값 10이면 CRITICAL 규칙이 최소 두 개는 걸려야 막힙니다.</p>
+<p>대신 새로 도입할 때는 이런 방법을 권합니다.<br />
+차단 모드를 켜되 임계값을 매우 높게(예: 10000) 잡아 사실상 기록만 하게 하고, 오탐을 정리하면서 조금씩 5까지 낮추는 것입니다.</p>
+<hr />
+<h2>■ 얼마나 의심할 것인가 — Paranoia Level</h2>
+<p>임계값이 "몇 점에서 막을지"라면, <strong>Paranoia Level</strong>(PL)은 "어떤 규칙까지 켤지"를 정합니다.<br />
+둘은 서로 다른 손잡이입니다.</p>
+<p><img alt="OWASP CRS Paranoia Level 1부터 4까지 단계별 대상과 탐지 범위·오탐 가능성을 보여 주는 계단형 카드" src="./images/body-5.png" /></p>
+<ul>
+<li><strong>PL1</strong>: 인터넷에 노출된 모든 서버에 쓰는 기본값. 오탐이 드문 규칙만.</li>
+<li><strong>PL2</strong>: 실제 사용자 데이터를 다루는 사이트(기성 쇼핑몰 등). 튜닝이 필요한 오탐이 생깁니다.</li>
+<li><strong>PL3</strong>: 은행 수준. 오탐이 예상되며, 규칙 예외를 쓰는 능력이 필수입니다.</li>
+<li><strong>PL4</strong>: 가장 엄격. 거의 모든 공격을 잡지만 정상 트래픽도 많이 걸립니다. CRS 문서 표현으로는 "자기 책임하에" 쓰는 단계입니다.</li>
+</ul>
+<p>상위 단계는 하위 단계 규칙을 모두 포함하고 더 공격적인 규칙을 얹습니다.<br />
+CRS 문서는 기업이라면 개인정보가 없는 서비스는 PL1, 이름·주소 같은 개인정보는 PL2, 민감한 금융 데이터는 PL3처럼 위험 등급별 정책을 둘 수 있다고 예를 듭니다.<br />
+권장 원칙은 하나입니다.<br />
+<strong>임계값은 5로 두고, PL만 필요에 따라 올린다.</strong></p>
+<p>PL을 올리는 과정에도 안전장치가 있습니다.<br />
+'실행 PL'을 '차단 PL'보다 한 단계 높게 두면, 상위 규칙이 실행되어 로그는 남기지만 차단 점수에는 반영되지 않습니다.<br />
+정상 사용자를 막지 않고 다음 단계의 오탐을 미리 확인할 수 있는 셈입니다.</p>
+<p>클라우드 서비스마다 지원 범위는 다릅니다.<br />
+Azure WAF는 PL1이 기본이고 PL2 일부를 켤 수 있으며 PL3·PL4는 지원하지 않습니다.<br />
+Cloudflare의 OWASP 관리형 룰셋은 PL1부터 PL4까지 고를 수 있습니다.</p>
+<hr />
+<h2>■ 오탐과 미탐 — 결국 튜닝의 문제</h2>
+<p>WAF 운영의 대부분은 사실 <strong>튜닝</strong>입니다.</p>
+<p>오탐(false positive)은 정상 요청이 공격으로 판정되는 경우입니다.<br />
+정상 입력이 우연히 공격 구문과 비슷한 모양을 띠기만 해도 걸릴 수 있습니다.<br />
+CRS 커뮤니티에는 libinjection이 아주 짧은 지문으로 정상 입력을 잡아낸 사례가 꾸준히 보고됩니다.</p>
+<p>CRS 문서가 꼽는 오탐의 문제는 세 가지입니다.</p>
+<ul>
+<li><strong>경보 피로</strong>: 가짜 경보가 쌓이면 진짜 공격도 무시됩니다.</li>
+<li><strong>민감정보 기록</strong>: 경보 로그에 비밀번호나 카드번호가 평문으로 남을 수 있습니다.</li>
+<li><strong>WAF 포기</strong>: 정상 사용자가 막히면 결국 WAF를 꺼 버리는 결정으로 이어집니다.</li>
+</ul>
+<p>해결은 규칙 파일을 고치는 것이 아니라 <strong>규칙 예외</strong>를 다는 방식입니다.<br />
+<code>SecRuleRemoveById</code> 로 규칙을 통째로 끄는 것은 가장 거친 방법입니다.<br />
+<code>SecRuleUpdateTargetById</code> 로 특정 파라미터만 검사에서 빼거나, <code>ctl</code> 액션으로 특정 URL에서만 예외를 거는 편이 보호 범위를 덜 잃습니다.<br />
+CRS는 WordPress, Drupal, Nextcloud, phpMyAdmin 등을 위한 예외 패키지도 함께 제공합니다.</p>
+<p>CRS 3에서 4로 옮기는 과정을 다룬 2026년 5월 CRS 블로그는 실무 절차를 이렇게 제시합니다.<br />
+탐지 모드로 최소 2주 동안 모든 업무 흐름을 돌리고, 로그에서 오탐을 모아 예외를 추가하고, 오탐률이 받아들일 만해지면 차단을 다시 켭니다.</p>
+<p>반대편에는 미탐(false negative)이 있습니다.<br />
+2023년 발표된 한 연구(Montaruli 외, arXiv:2308.04964)는 오탐률을 1%로 고정한 조건에서 ModSecurity와 CRS의 SQL 인젝션 탐지율을 쟀습니다.<br />
+가장 좋았던 PL2에서 69.55%, PL1에서 42.95%였습니다.<br />
+기능은 유지한 채 모양만 바꾼 변형 공격을 넣자 PL2 탐지율은 55.55%로 떨어졌습니다.<br />
+특정 데이터셋과 조건에서 나온 숫자이므로 일반화하기는 어렵습니다.<br />
+다만 규칙 기반 탐지가 '변형'에 약하다는 방향만큼은 분명히 보여 줍니다.</p>
+<hr />
+<h2>■ 우회는 어떻게 일어나는가</h2>
+<p>우회 기법은 크게 보면 한 문장으로 요약됩니다.<br />
+<strong>WAF가 보는 모양과 애플리케이션·데이터베이스가 해석하는 모양을 다르게 만드는 것</strong>입니다.</p>
+<p>앞에서 본 인코딩, 대소문자 혼용, 주석 삽입은 WAF의 정규화가 따라가지 못하는 틈을 노립니다.<br />
+그래서 변환 함수가 발전했고, 지금은 이런 단순한 기법 상당수가 막힙니다.</p>
+<p>더 근본적인 틈은 <strong>파서의 차이</strong>입니다.<br />
+2022년 12월 Claroty Team82가 공개한 사례가 대표적입니다.<br />
+PostgreSQL, MySQL, MSSQL, SQLite 같은 데이터베이스는 오래전부터 SQL 안에서 JSON 문법을 지원했습니다.<br />
+그런데 여러 WAF의 SQL 검사기는 그 JSON 연산자를 SQL로 인식하지 못했습니다.<br />
+그 결과 WAF는 "SQL이 아니다"라고 보고 통과시켰지만, 데이터베이스는 정상적인 SQL로 실행했습니다.</p>
+<p>이 방법은 Palo Alto Networks, AWS, Cloudflare, F5, Imperva 다섯 업체의 WAF에서 통했습니다.<br />
+다섯 업체 모두 통보를 받은 뒤 JSON 문법 지원을 추가했고, CRS도 2023년 2월 JSON 형태의 SQL을 잡는 규칙을 더했습니다.</p>
+<p>이 사례가 주는 교훈은 단순합니다.<br />
+WAF는 <strong>자신이 이해하는 문법 안에서만</strong> 공격을 알아봅니다.<br />
+데이터베이스나 브라우저가 새 문법을 받아들이는 속도를 WAF 규칙이 항상 따라잡지는 못합니다.</p>
+<h3>머신러닝이 들어온 이유</h3>
+<p>클라우드 WAF가 머신러닝을 덧붙이는 이유도 여기에 있습니다.<br />
+Cloudflare는 2022년 3월 블로그에서 정규식 기반 관리형 규칙이 퍼징으로 만든 변형을 자주 놓치고, log4j 사태 때는 며칠 동안 규칙을 계속 고쳐야 했다고 밝혔습니다.<br />
+그래서 모든 요청에 1~99점(1에 가까울수록 악성)을 매기는 모델을 규칙 옆에 두었습니다.<br />
+처음에는 SQL 인젝션과 XSS, 이후에는 원격 코드 실행까지 다룹니다.<br />
+Cloudflare도 관리형 규칙과 함께 쓰라고 권합니다.<br />
+머신러닝 역시 대체재가 아니라 보완재라는 뜻입니다.</p>
+<hr />
+<h2>■ WAF 로그가 SIEM과 SOAR로 가는 길</h2>
+<p>WAF는 막는 장치이면서 동시에 아주 좋은 <strong>센서</strong>입니다.<br />
+차단한 요청, 걸린 규칙 번호, 점수, 출발지 IP가 모두 로그로 남기 때문입니다.<br />
+이 로그를 모아서 분석하는 곳이 SIEM이고, 분석 결과에 따라 자동으로 조치하는 것이 SOAR입니다.</p>
+<p><img alt="WAF 로그가 로그 저장소, SIEM 분석 규칙, 인시던트, SOAR 플레이북을 거쳐 WAF 차단 규칙 갱신으로 이어지는 흐름도" src="./images/body-6.png" /></p>
+<p>AWS WAF는 로그를 CloudWatch Logs, S3, Data Firehose 가운데 한 곳으로 보냅니다.<br />
+목적지 이름은 반드시 <code>aws-waf-logs-</code> 로 시작해야 하고, 웹 ACL 하나에 목적지는 하나입니다.<br />
+2021년 12월 이전에는 Firehose만 가능했고, 이후 CloudWatch Logs와 S3 직접 전송이 추가되었습니다.</p>
+<p>Microsoft는 Azure WAF와 Sentinel을 엮은 자동 대응 흐름을 공식 문서로 제공합니다.</p>
+<ol>
+<li>Front Door의 WAF 로그를 Log Analytics 작업 영역으로 보냅니다.</li>
+<li>같은 작업 영역에 연결된 Sentinel이 로그를 수집합니다.</li>
+<li>SQL 인젝션·XSS 탐지 템플릿으로 만든 분석 규칙이 인시던트를 생성합니다.</li>
+<li>자동화 규칙이 'Block-IPAzureWAF' 플레이북을 실행합니다.</li>
+<li>플레이북이 WAF 정책의 커스텀 규칙에 공격자 IP를 추가합니다. 공격자가 IP를 바꾸면 새 IP도 이어서 추가됩니다.</li>
+</ol>
+<p>여기서 눈여겨볼 점이 하나 있는데요.<br />
+기본 룰셋은 이미 개별 공격 요청을 막고 있습니다.<br />
+SIEM·SOAR가 하는 일은 그 위에 <strong>"이 출발지는 공격자다"라는 판단</strong>을 얹어, 다음 시도를 규칙 검사 이전 단계에서 끊는 것입니다.<br />
+요청 단위 방어가 행위자 단위 방어로 넓어지는 셈입니다.</p>
+<p>로그에도 주의가 필요합니다.<br />
+OWASP 가상 패치 가이드는 규칙 ID, 시각, 엔드포인트, 결과, 상관 ID는 남기되 쿼리스트링·쿠키·본문 전체를 무분별하게 기록하지 말라고 권합니다.<br />
+경보 로그가 오히려 비밀번호와 결제정보의 유출 경로가 될 수 있기 때문입니다.</p>
+<hr />
+<h2>■ WAF가 할 수 없는 일</h2>
+<p>이제 가장 중요한 이야기입니다.<br />
+WAF는 취약점을 <strong>고치지</strong> 않습니다.<br />
+취약점으로 가는 길목을 <strong>지킬</strong> 뿐입니다.</p>
+<p>OWASP의 SQL 인젝션 예방 문서는 1차 방어로 세 가지를 꼽습니다.</p>
+<ol>
+<li><strong>파라미터화 쿼리</strong>(프리페어드 스테이트먼트) — SQL 구조를 먼저 정하고 값은 나중에 바인딩합니다.</li>
+<li><strong>허용리스트 매핑</strong> — 테이블명·정렬 방향처럼 바인딩할 수 없는 부분은 미리 정한 값으로만 바꿉니다.</li>
+<li><strong>수동 이스케이프는 강력히 비권장</strong> — 방언과 설정에 따라 쉽게 틀어지기 때문입니다.</li>
+</ol>
+<p>여기에 최소 권한 원칙이 더해집니다.<br />
+흥미롭게도 이 문서에는 WAF가 아예 등장하지 않습니다.<br />
+OWASP의 다른 문서는 "SQL 인젝션은 파라미터화 쿼리로 가장 잘 막을 수 있다"고 적고 있습니다.</p>
+<p>XSS도 마찬가지입니다.<br />
+OWASP XSS 예방 문서는 컨텍스트별 출력 인코딩, <code>textContent</code> 같은 안전한 DOM API, DOMPurify 같은 새니타이저를 기본으로 꼽습니다.<br />
+그리고 WAF에 대해서는 방어층을 하나 더할 수는 있지만 <strong>모든 XSS를 안정적으로 막지는 못한다</strong>고 분명히 말합니다.<br />
+특히 서버를 거치지 않고 브라우저 안에서만 일어나는 DOM 기반 XSS는 WAF가 아예 보지 못할 수 있습니다.</p>
+<p>그렇다고 WAF가 쓸모없다는 말은 아닙니다.<br />
+패치를 바로 배포할 수 없을 때, WAF 규칙으로 특정 취약점의 악용을 먼저 막는 <strong>가상 패치</strong>는 매우 실용적입니다.<br />
+OWASP도 이를 인정합니다.<br />
+다만 같은 문서에서 가상 패치는 근본 결함을 없애지 않으므로 코드 수정은 반드시 계속되어야 한다고 못 박습니다.</p>
+<p>규제도 WAF를 표준 수단으로 보고 있습니다.<br />
+카드 결제 보안 표준인 PCI DSS 4.0의 요구사항 6.4.2는 2025년 3월 말부터 공개 웹 애플리케이션 앞에 웹 공격을 지속적으로 탐지·차단하는 자동화된 기술 솔루션을 두도록 의무화했습니다.<br />
+이전 버전(3.2.1)에서는 정기 취약점 평가로 대신할 수 있었습니다.<br />
+표준이 직접 'WAF'라고 지정한 것은 아니지만, 사실상 WAF가 그 역할을 맡고 있습니다.</p>
+<hr />
+<p>정리하면 이렇습니다.</p>
+<p>WAF는 요청을 대신 받아 풀어서 읽고, 시그니처와 구조 분석으로 점수를 매기고, 임계값을 넘으면 막습니다.<br />
+그 과정의 대부분은 정규화와 튜닝이라는 조용한 작업입니다.<br />
+로그는 SIEM과 SOAR로 흘러가 요청 단위 방어를 행위자 단위 대응으로 넓힙니다.<br />
+그러나 WAF는 자신이 이해하는 문법 바깥의 공격 앞에서는 눈을 감습니다.</p>
+<p>"WAF는 마지막 방어선이 아니라, 시큐어 코딩 앞에 세운 첫 번째 울타리입니다."</p>
+<p>WAF를 도입했으니 코드 점검은 미뤄도 되겠냐고 물으신다면, 오히려 그때부터 바인딩과 인코딩을 다시 들여다볼 때라고 답하겠습니다.</p>
+<hr />
+<h2>참고자료</h2>
+<ol>
+<li>OWASP — Web Application Firewall: <a target="_blank" rel="noopener" href="https://owasp.org/www-community/Web_Application_Firewall">https://owasp.org/www-community/Web_Application_Firewall</a></li>
+<li>Wikipedia — Web application firewall: <a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/Web_application_firewall">https://en.wikipedia.org/wiki/Web_application_firewall</a></li>
+<li>Cloudflare Learning — What is a WAF?: <a target="_blank" rel="noopener" href="https://www.cloudflare.com/learning/ddos/glossary/web-application-firewall-waf/">https://www.cloudflare.com/learning/ddos/glossary/web-application-firewall-waf/</a></li>
+<li>Cisco — What is a web application firewall?: <a target="_blank" rel="noopener" href="https://www.cisco.com/site/uk/en/learn/topics/security/what-is-web-application-firewall-waf.html">https://www.cisco.com/site/uk/en/learn/topics/security/what-is-web-application-firewall-waf.html</a></li>
+<li>OWASP CRS Docs — Anomaly Scoring: <a target="_blank" rel="noopener" href="https://coreruleset.org/docs/2-how-crs-works/2-1-anomaly_scoring/">https://coreruleset.org/docs/2-how-crs-works/2-1-anomaly_scoring/</a></li>
+<li>OWASP CRS Docs — Paranoia Levels: <a target="_blank" rel="noopener" href="https://coreruleset.org/docs/2-how-crs-works/2-2-paranoia_levels/">https://coreruleset.org/docs/2-how-crs-works/2-2-paranoia_levels/</a></li>
+<li>OWASP CRS Docs — False Positives and Tuning: <a target="_blank" rel="noopener" href="https://coreruleset.org/docs/2-how-crs-works/2-3-false-positives-and-tuning/">https://coreruleset.org/docs/2-how-crs-works/2-3-false-positives-and-tuning/</a></li>
+<li>OWASP CRS Docs — Making Rules: <a target="_blank" rel="noopener" href="https://coreruleset.org/docs/3-about-rules/creating/">https://coreruleset.org/docs/3-about-rules/creating/</a></li>
+<li>ModSecurity Reference Manual — Transformation functions: <a target="_blank" rel="noopener" href="https://www.askapache.com/s/s.askapache.net/httpd/modules/modsecurity-apache_2.1.4/doc/html-multipage/06-transformation-functions.html">https://www.askapache.com/s/s.askapache.net/httpd/modules/modsecurity-apache_2.1.4/doc/html-multipage/06-transformation-functions.html</a></li>
+<li>OWASP CRS 규칙 파일 REQUEST-942-APPLICATION-ATTACK-SQLI.conf (Debian 소스): <a target="_blank" rel="noopener" href="https://sources.debian.org/src/modsecurity-crs/3.3.9-1/rules/REQUEST-942-APPLICATION-ATTACK-SQLI.conf">https://sources.debian.org/src/modsecurity-crs/3.3.9-1/rules/REQUEST-942-APPLICATION-ATTACK-SQLI.conf</a></li>
+<li>libinjection README: <a target="_blank" rel="noopener" href="https://github.com/M31N99/libinjection">https://github.com/M31N99/libinjection</a></li>
+<li>Microsoft Learn — Azure WAF DRS 규칙 그룹과 이상점수: <a target="_blank" rel="noopener" href="https://learn.microsoft.com/azure/web-application-firewall/afds/waf-front-door-drs">https://learn.microsoft.com/azure/web-application-firewall/afds/waf-front-door-drs</a></li>
+<li>Microsoft Learn — Azure WAF와 Microsoft Sentinel 자동 탐지·대응: <a target="_blank" rel="noopener" href="https://learn.microsoft.com/azure/web-application-firewall/afds/automated-detection-response-with-sentinel">https://learn.microsoft.com/azure/web-application-firewall/afds/automated-detection-response-with-sentinel</a></li>
+<li>AWS WAF Developer Guide — Logging: <a target="_blank" rel="noopener" href="https://docs.aws.amazon.com/waf/latest/developerguide/logging.html">https://docs.aws.amazon.com/waf/latest/developerguide/logging.html</a></li>
+<li>AWS WAF Developer Guide — Text transformations: <a target="_blank" rel="noopener" href="https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-transformation.html">https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-transformation.html</a></li>
+<li>AWS What's New (2021-12) — CloudWatch Logs·S3 로깅 지원: <a target="_blank" rel="noopener" href="https://aws.amazon.com/about-aws/whats-new/2021/12/awf-waf-cloudwatch-log-s3-bucket">https://aws.amazon.com/about-aws/whats-new/2021/12/awf-waf-cloudwatch-log-s3-bucket</a></li>
+<li>Cloudflare Blog — Improving the WAF with Machine Learning (2022): <a target="_blank" rel="noopener" href="https://blog.cloudflare.com/waf-ml">https://blog.cloudflare.com/waf-ml</a></li>
+<li>Cloudflare Docs — WAF attack score: <a target="_blank" rel="noopener" href="https://developers.cloudflare.com/waf/detections/attack-score">https://developers.cloudflare.com/waf/detections/attack-score</a></li>
+<li>Claroty Team82 — {JS-ON: Security-OFF}: Abusing JSON-Based SQL to Bypass WAF (2022): <a target="_blank" rel="noopener" href="https://claroty.com/team82/research/js-on-security-off-abusing-json-based-sql-to-bypass-waf">https://claroty.com/team82/research/js-on-security-off-abusing-json-based-sql-to-bypass-waf</a></li>
+<li>PortSwigger Daily Swig — JSON syntax hack and WAFs: <a target="_blank" rel="noopener" href="https://portswigger.net/daily-swig/json-syntax-hack-allowed-sql-injection-payloads-to-be-smuggled-past-wafs">https://portswigger.net/daily-swig/json-syntax-hack-allowed-sql-injection-payloads-to-be-smuggled-past-wafs</a></li>
+<li>Montaruli et al., Adversarial ModSecurity (arXiv:2308.04964, 2023): <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2308.04964">https://arxiv.org/abs/2308.04964</a></li>
+<li>OWASP — Double Encoding: <a target="_blank" rel="noopener" href="https://owasp.org/www-community/Double_Encoding">https://owasp.org/www-community/Double_Encoding</a></li>
+<li>OWASP Cheat Sheet — SQL Injection Prevention: <a target="_blank" rel="noopener" href="https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html</a></li>
+<li>OWASP Cheat Sheet — Query Parameterization: <a target="_blank" rel="noopener" href="https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html</a></li>
+<li>OWASP Cheat Sheet — Cross Site Scripting Prevention: <a target="_blank" rel="noopener" href="https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html</a></li>
+<li>OWASP Cheat Sheet — Virtual Patching: <a target="_blank" rel="noopener" href="https://cheatsheetseries.owasp.org/cheatsheets/Virtual_Patching_Cheat_Sheet.html">https://cheatsheetseries.owasp.org/cheatsheets/Virtual_Patching_Cheat_Sheet.html</a></li>
+<li>Trustwave — ModSecurity 지원 종료 공지: <a target="_blank" rel="noopener" href="https://www.trustwave.com/en-us/resources/security-resources/software-updates/end-of-sale-and-trustwave-support-for-modsecurity-web-application-firewall">https://www.trustwave.com/en-us/resources/security-resources/software-updates/end-of-sale-and-trustwave-support-for-modsecurity-web-application-firewall</a></li>
+<li>OWASP ModSecurity 프로젝트: <a target="_blank" rel="noopener" href="https://owasp.org/projects/modsecurity">https://owasp.org/projects/modsecurity</a></li>
+<li>BDO — PCI DSS v4.0 Software Development Requirement Changes: <a target="_blank" rel="noopener" href="https://www.bdo.com/getmedia/359e843c-1e60-4658-bc4f-5d9e56b04290/ASSR-ASP-PCI-4-0-Software-Development-Changes.pdf">https://www.bdo.com/getmedia/359e843c-1e60-4658-bc4f-5d9e56b04290/ASSR-ASP-PCI-4-0-Software-Development-Changes.pdf</a></li>
+</ol>
+<p class="hashtags">#WAF #웹방화벽 #WAF작동원리 #SQL인젝션 #XSS #ModSecurity #OWASPCRS #이상점수 #SIEM #시큐어코딩</p>
+
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
