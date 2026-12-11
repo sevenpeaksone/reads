@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DNS 터널링 탐지 원리 — SIEM은 숨은 데이터 유출을 어떻게 잡을까 — 7Peaks Reads</title>
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-12">2026-12-12</time></div>
+    <h1>DNS 터널링 탐지 원리 — SIEM은 숨은 데이터 유출을 어떻게 잡을까</h1>
+    <p><img alt="DNS 터널링 탐지 원리 — SIEM은 숨은 데이터 유출을 어떻게 잡을까 대표 이미지" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 DNS 질의 속에 데이터를 숨겨 내보내는 'DNS 터널링'과, 그것을 SIEM이 어떤 원리로 찾아내는지 정리해 보겠습니다.
+공격 절차가 아니라 방어하는 쪽의 시선으로, 로그에 남는 흔적과 탐지 룰의 논리, 그리고 오탐을 줄이는 방법까지 다룹니다.</p>
+<p><strong>세 줄 요약</strong></p>
+<ul>
+<li>DNS 터널링은 공격자가 운영하는 네임서버로 가는 질의의 서브도메인에 데이터를 인코딩하고, 응답 레코드로 명령을 돌려받는 은닉 통신입니다.</li>
+<li>질의 하나는 탐지하기 어렵지만, 모아 놓으면 긴 서브도메인·높은 엔트로피·한 번만 쓰이는 이름·드문 레코드 타입·규칙적인 주기가 드러납니다.</li>
+<li>그래서 SIEM은 단일 지표가 아니라 여러 지표를 도메인과 단말 단위로 묶어 점수화하고, CDN·안티바이러스 같은 정상 패턴을 걸러내는 방식으로 잡아냅니다.</li>
+</ul>
+<hr />
+<h2>■ DNS는 왜 데이터 유출 통로가 되는가</h2>
+<p>DNS는 이름을 IP 주소로 바꿔 주는 인터넷의 전화번호부입니다.
+웹도, 메일도, 업데이트도 DNS 없이는 시작되지 않습니다.
+그래서 거의 모든 네트워크가 DNS만큼은 열어 둡니다.</p>
+<p>공격자가 노리는 지점이 바로 여기입니다.
+MITRE ATT&amp;CK은 이 기법을 T1071.004(애플리케이션 계층 프로토콜: DNS)로 분류합니다.
+정상 트래픽에 섞여 필터링을 피하려고, DNS 질의와 응답 안에 명령과 결과를 심는 방식입니다.
+Unit 42도 이란 연계 그룹 OilRig가 DNS 터널링을 즐겨 쓴 이유로, DNS가 보안 장비에서 거의 항상 허용된다는 점을 꼽았습니다.</p>
+<p>감시도 상대적으로 느슨했습니다.
+Cisco의 2016년 연례 보안 보고서에 따르면, 악성으로 확인된 멀웨어의 91.3%가 어떤 형태로든 DNS를 사용했습니다.
+같은 보고서의 설문에서 조직의 68%는 DNS를 모니터링하지 않는다고 답했습니다.
+10년 가까이 된 수치이고 터널링만의 비율도 아니지만, DNS가 오랫동안 사각지대였다는 점은 분명히 보여 줍니다.</p>
+<hr />
+<h2>■ 동작 원리 — 서브도메인에 싣고, 응답으로 받는다</h2>
+<p>DNS 터널링의 핵심은 '권한 있는 네임서버'를 공격자가 쥐고 있다는 데 있습니다.</p>
+<ol>
+<li>공격자는 도메인 하나(예: <code>badsite[.]com</code>)를 등록하고, 그 도메인의 권한 있는 네임서버를 직접 운영합니다.</li>
+<li>감염된 단말은 보낼 데이터를 인코딩해 서브도메인 자리에 넣고 질의합니다. 예: <code>&lt;인코딩된 데이터&gt;.badsite[.]com</code></li>
+<li>사내 리졸버는 이 이름을 모르니 재귀 해석을 하고, 질의는 결국 공격자의 네임서버에 도착합니다.</li>
+<li>네임서버는 서브도메인을 해독해 데이터를 얻고, 응답 레코드(A·AAAA·TXT·CNAME·MX 등)에 명령을 인코딩해 돌려줍니다.</li>
+</ol>
+<p>단말이 외부와 직접 통신하지 못해도 이 구조는 성립합니다.
+내부 리졸버가 친절하게 대신 전달해 주기 때문입니다.
+Splunk의 헌팅 가이드도 이 트래픽이 사내 리졸버에서 나가는 정상 DNS처럼 보여 방화벽만으로는 잡기 어렵다고 설명합니다.</p>
+<p><img alt="DNS 터널링 동작 구조 다이어그램: 감염 단말이 서브도메인에 데이터를 실어 질의하고, 사내 리졸버를 거쳐 공격자의 권한 있는 네임서버가 TXT·CNAME 등 응답으로 명령을 돌려주는 흐름" src="./images/body-1.png" /></p>
+<p>여기에는 물리적인 제약도 따릅니다.
+DNS 표준(RFC 1035)상 이름 전체는 255바이트, 점으로 나뉜 레이블 하나는 63바이트를 넘을 수 없습니다.
+Tor 프로젝트의 DNS 전송 조사에 따르면, Base32로 인코딩하고 도메인 접미사를 20바이트로 잡으면 질의 하나에 실을 수 있는 원시 데이터는 약 140바이트입니다.
+캐시된 응답을 받지 않으려고 질의마다 고유한 값을 붙인다는 점도 특징입니다.</p>
+<p>응답 쪽 용량은 레코드 타입에 따라 크게 다릅니다.
+A 레코드는 4바이트, AAAA는 16바이트에 불과합니다.
+반면 TXT는 훨씬 긴 문자열을 담을 수 있습니다.
+Elastic은 레코드 타입 선택을 은밀성과 대역폭 사이의 거래로 설명합니다.</p>
+<p>Unit 42가 분석한 OilRig 도구들의 수치를 보면 이 거래가 잘 보입니다.
+A 레코드로 받는 도구는 질의당 4바이트를 받았고, TXT를 쓰도록 개정된 BONDUPDATER는 질의당 약 187바이트를 받았습니다.
+보내는 쪽도 Base16을 쓴 Helminth는 질의당 24바이트, Base64를 쓴 QUADAGENT는 45바이트였습니다.
+데이터를 조금씩밖에 못 싣는다는 것.
+바로 이 한계가 수많은 질의를 만들어 내고, 결국 탐지의 실마리가 됩니다.</p>
+<hr />
+<h2>■ 대표 도구는 개념만 짚어 둡니다</h2>
+<p>탐지 룰을 이해하려면 도구별 '버릇'을 알아 두면 도움이 됩니다. 사용법이 아니라 로그에 남는 특징만 정리합니다.</p>
+<ul>
+<li><strong>iodine</strong> — IPv4 패킷 자체를 DNS로 감싸는 도구입니다. 기본값으로 NULL 레코드를 쓰고, PRIVATE·TXT·SRV·MX·CNAME·A로 바꿀 수 있습니다. 맨페이지 기준으로 유선 LAN에서 최대 업로드 680kbit/s, 다운로드 2.3Mbit/s가 측정됐고, 통신사 DNS 캐시를 거치는 Wi-Fi 환경에서는 업로드 약 50kbit/s 수준이었습니다.</li>
+<li><strong>dnscat2</strong> — 암호화된 명령·제어(C2) 채널을 목적으로 만든 도구입니다. 암호화가 기본이고, 기본 질의 타입은 TXT·CNAME·MX입니다. 실무 분석에서는 이 세 타입이 거의 3분의 1씩 섞여 나온다는 관찰이 있습니다.</li>
+<li><strong>DNSExfiltrator</strong> — 파일을 DNS 요청으로 내보내는 '유출 테스트 도구'입니다. 기본적으로 base64URL 인코딩을 쓰고, 요청 사이에 지연을 두거나 요청 크기를 줄이는 옵션, 공용 DoH(DNS over HTTPS)를 쓰는 옵션까지 갖추고 있습니다.</li>
+</ul>
+<p>눈여겨볼 점은 마지막 도구의 옵션들입니다.
+속도를 늦추고, 크기를 줄이고, 암호화 DNS로 숨는 것.
+탐지 지표를 의식한 설계라는 뜻이고, 방어하는 쪽이 단일 임계값에 기대면 안 되는 이유이기도 합니다.</p>
+<hr />
+<h2>■ 실제 공격 보고서에 남은 흔적</h2>
+<p>DNS 터널링은 실험실 기술이 아닙니다. 공개 위협 보고서에 반복해서 등장합니다.</p>
+<ul>
+<li><strong>OilRig(Unit 42, 2019)</strong> — 2016년부터 Helminth, ALMA Communicator, BONDUPDATER, QUADAGENT 등 여러 도구에서 DNS 터널링을 C2로 썼습니다. ALMA Communicator는 DNS 터널링만으로 명령을 받고 데이터를 내보냈고, 예약 작업으로 2분마다 실행됐습니다. Unit 42는 이 프로토콜들이 모두 상당히 많은 DNS 질의를 만든다는 점을 약점으로 지적했습니다.</li>
+<li><strong>DNSMessenger(Cisco Talos, 2017)</strong> — 파일을 남기지 않는 PowerShell 멀웨어로, 모든 C2를 DNS TXT 질의와 응답으로 처리했습니다. 'idle', 'stop' 같은 TXT 응답으로 동작을 바꾸고, 명령 프롬프트의 입출력을 DNS로 중계했습니다.</li>
+<li><strong>SUNBURST(SolarWinds 공급망 공격, 2020)</strong> — <code>avsvmcloud[.]com</code>의 권한 있는 DNS 서버를 1차 C2 창구로 썼습니다. 서브도메인에 피해 조직의 내부 도메인 정보를 인코딩해 실어 보냈고, 응답 IP 대역과 CNAME으로 다음 단계를 지시했습니다. Mandiant 등은 이를 도메인 생성 알고리즘(DGA)으로 설명했지만, Netresec은 사실상 완전한 양방향 C2 채널이라고 분석했습니다.</li>
+<li><strong>Decoy Dog(Infoblox, 2023)</strong> — 오픈소스 원격제어 도구 Pupy를 개조한 툴킷입니다. Infoblox가 하루 700억 건이 넘는 DNS 레코드를 분석하다 이상 탐지로 찾아냈고, 2022년 4월부터 약 1년간 들키지 않고 활동해 왔습니다. 모든 도메인이 '주기적이지만 드문' 질의 패턴을 보였고, 피해 단말을 찾기 전에 DNS 트래픽만으로 존재가 드러났습니다.</li>
+</ul>
+<p><img alt="DNS 터널링 실제 악용 사례 카드: OilRig, DNSMessenger, SUNBURST, Decoy Dog의 사용 레코드 타입과 탐지 단서" src="./images/body-2.png" /></p>
+<p>용도도 넓어지고 있습니다.
+Unit 42의 2024년 연구는 터널링이 C2뿐 아니라 이메일 열람 추적(TrkCdn, 658개 도메인)과 리졸버 스캐닝(SecShow)에도 쓰인다고 보고했습니다.
+예전에는 터널링을 '방화벽을 뚫는 해커의 장난감' 정도로 여겼습니다.
+지금은 국가 연계 그룹의 장기 잠복 채널이자, 스팸·추적 인프라의 일부로 자리 잡았습니다.</p>
+<hr />
+<h2>■ 탐지 지표 — 질의 하나는 평범해도 모이면 드러난다</h2>
+<p>탐지 기법은 크게 두 갈래입니다.
+SANS/GIAC의 고전적인 정리(Farnham, 2013)는 이를 '페이로드 분석'과 '트래픽 분석'으로 나눕니다.
+질의 하나의 생김새를 보는 방법과, 시간에 걸친 질의 묶음의 행동을 보는 방법입니다.</p>
+<p><strong>1. 엔트로피(무작위성)</strong>
+인코딩된 문자열은 사람이 지은 이름보다 글자가 고르게 섞여 섀넌 엔트로피가 높습니다.
+Splunk의 예시로는 <code>aaaaa.com</code>이 1.8, <code>google.com</code>이 2.6 정도입니다.
+Splunk 블로그는 서브도메인 엔트로피 4.5를 시작점으로 제시하면서도, 이 값은 임의적이니 환경에 맞춰 조정하라고 덧붙입니다.</p>
+<p><strong>2. 서브도메인 길이</strong>
+Elastic은 서브도메인이 180자를 넘거나, 52자를 넘는 레이블이 둘 이상이면 매우 의심스럽다고 봅니다.
+GIAC 논문은 52자를 넘는 호스트명에 경보를 거는 기준을 소개합니다.
+Elastic의 기본 탐지 룰은 50자 이상의 서브도메인을 후보로 삼습니다. 출처마다 기준이 조금씩 다르다는 점을 기억해 두시면 좋겠습니다.</p>
+<p><strong>3. 고유 이름 비율과 질의량</strong>
+터널의 서브도메인은 대개 딱 한 번만 쓰입니다.
+그래서 '한 도메인 아래 고유 서브도메인 수 ÷ 전체 질의 수'가 비정상적으로 높습니다. Elastic은 이것을 강한 신호로 꼽습니다.
+GIAC 논문의 실험은 10분 동안 한 루트 도메인 아래 고유 이름이 300개를 넘으면 경보를 거는 방식이었습니다.</p>
+<p><strong>4. NXDOMAIN과 해석되지 않는 응답</strong>
+터널은 실제로 접속하려는 목적이 없습니다.
+그래서 IP로 끝내 해석되지 않는 CNAME·MX·SRV 응답이나, '존재하지 않는 도메인(NXDOMAIN)' 응답이 쌓이기 쉽습니다.
+다만 정상 보안 제품도 NXDOMAIN을 많이 만들기 때문에, 이 지표만으로 경보를 울리면 오탐이 넘칩니다.</p>
+<p><strong>5. 레코드 타입 분포</strong>
+NULL이나 PRIVATE 레코드는 정상 용도가 거의 없어 등장 자체가 경보감입니다.
+평소 TXT를 쓰지 않던 단말에서 TXT 질의가 갑자기 늘어나는 것도 눈여겨볼 변화입니다.
+반대로 A·AAAA만 쓰는 터널도 있으니, 타입만 보고 안심해서는 안 됩니다.</p>
+<p><strong>6. 비콘 주기</strong>
+C2 채널은 일정한 간격으로 "할 일이 있느냐"고 묻습니다.
+같은 도메인에 대한 질의 간격의 평균과 분산을 계산하면, 사람의 브라우징과 달리 분산이 유난히 작은 패턴이 드러납니다.
+공격 도구가 넣는 무작위 지연(지터)은 주기를 없애기보다 분포를 넓힐 뿐이라, 분산과 히스토그램으로 점수를 매기는 편이 효과적이라는 실무 조언도 있습니다.</p>
+<p><img alt="DNS 터널링 탐지 지표 6가지 카드: 엔트로피, 서브도메인 길이, 고유 이름 비율과 질의량, NXDOMAIN 비율, 레코드 타입 분포, 비콘 주기" src="./images/body-3.png" /></p>
+<p>엔드포인트 맥락도 큰 힌트입니다.
+MITRE가 2025년에 정리한 탐지 전략(DET0400)은 브라우저나 시스템 프로세스가 아닌 PowerShell, rundll32, python.exe 같은 프로세스가 DNS를 많이 질의하는 상황을 주목하라고 권합니다.
+윈도우에서는 Sysmon 이벤트 22번(DNS 질의)으로 '어떤 프로세스가 어떤 이름을 물었는지'를 남길 수 있습니다.</p>
+<hr />
+<h2>■ SIEM 상관 룰은 어떻게 짜는가</h2>
+<p>정상 질의와 터널 질의를 나란히 놓으면 차이가 분명해집니다.</p>
+<table>
+<thead>
+<tr>
+<th>구분</th>
+<th>정상 질의</th>
+<th>터널 의심 질의</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>서브도메인</td>
+<td>짧고 읽을 수 있는 단어</td>
+<td>50자 이상, 무작위 문자열</td>
+</tr>
+<tr>
+<td>엔트로피</td>
+<td>낮음</td>
+<td>높고, 길이까지 균일함</td>
+</tr>
+<tr>
+<td>같은 이름 재사용</td>
+<td>캐시 덕분에 반복됨</td>
+<td>거의 한 번만 쓰임</td>
+</tr>
+<tr>
+<td>레코드 타입</td>
+<td>A·AAAA 위주</td>
+<td>TXT·NULL·CNAME·MX 비중 증가</td>
+</tr>
+<tr>
+<td>시간 패턴</td>
+<td>사용자 행동에 따라 불규칙</td>
+<td>일정한 간격의 비콘</td>
+</tr>
+<tr>
+<td>질의 프로세스</td>
+<td>브라우저·OS 서비스</td>
+<td>스크립트·비정상 실행 파일</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="정상 DNS 질의와 터널 의심 질의를 서브도메인·엔트로피·이름 재사용·레코드 타입·시간 패턴·질의 프로세스로 비교한 표" src="./images/body-4.png" /></p>
+<p>SIEM에서 이를 구현하는 흐름은 대체로 비슷합니다.
+DNS 로그를 모으고, 질의를 '등록 도메인'과 '서브도메인'으로 나누고, 서브도메인마다 길이와 엔트로피를 계산한 뒤, 단말과 등록 도메인 단위로 묶어 통계를 냅니다.
+마지막으로 알려진 정상 도메인을 빼고 임계값이나 점수로 경보를 냅니다.</p>
+<p><img alt="SIEM의 DNS 터널링 탐지 룰 6단계: 로그 수집, 도메인 파싱, 피처 계산, 단말·도메인 집계, 정상 도메인 제외, 점수화와 경보" src="./images/body-5.png" /></p>
+<p>아래는 Splunk 헌팅 가이드의 논리를 바탕으로 한 개념 예시입니다. 서브도메인 파싱과 엔트로피 계산에는 URL Toolbox 앱의 매크로를 씁니다. 인덱스 이름과 임계값은 환경에 맞게 바꿔야 합니다.</p>
+<pre><code>index=dns sourcetype=bro_dns
+| `ut_parse(query)`
+| `ut_shannon(ut_subdomain)`
+| eval sublen=len(ut_subdomain)
+| stats count dc(ut_subdomain) AS uniq avg(ut_shannon) AS avg_ent
+        avg(sublen) AS avg_len stdev(sublen) AS sd_len BY src ut_domain
+| eval uniq_ratio=round(uniq/count,2)
+| where avg_ent&gt;3 AND avg_len&gt;20 AND sd_len&lt;2 AND uniq_ratio&gt;0.8
+| lookup known_good_domains domain AS ut_domain OUTPUT domain AS allow
+| where isnull(allow)
+| sort - count
+</code></pre>
+<p>핵심은 마지막 조건들입니다.
+평균 엔트로피가 높고, 평균 길이가 길고, 그러면서도 길이의 표준편차가 작다는 것은 '도구가 일정한 크기로 잘라 낸 조각'일 가능성이 높다는 뜻입니다.
+여기에 고유 이름 비율을 더하면 CDN처럼 길지만 같은 이름이 반복되는 정상 트래픽을 한 번 더 걸러낼 수 있습니다.</p>
+<p>응답 내용을 보는 룰도 있습니다.
+공개 탐지 룰 저장소인 SigmaHQ에는 TXT 응답 안에 실행 명령 문자열이 들어 있는지 보는 룰이 있습니다. 핵심 조건만 옮기면 다음과 같습니다.</p>
+<pre><code>title: DNS TXT Answer with Possible Execution Strings
+logsource:
+  category: dns
+detection:
+  selection:
+    record_type: 'TXT'
+    answer|contains:
+      - 'IEX'
+      - 'Invoke-Expression'
+      - 'cmd.exe'
+  condition: selection
+level: high
+</code></pre>
+<p>Sigma는 특정 SIEM에 묶이지 않는 룰 형식이라, 같은 논리를 Splunk·Elastic·Sentinel 등 각자의 쿼리로 변환해 쓸 수 있습니다.
+Elastic의 기본 룰처럼 5분 창에서 '긴 서브도메인 질의 25건 이상이면서 고유 이름 15개 이상'을 묶는 방식도 같은 맥락입니다.</p>
+<hr />
+<h2>■ 오탐 — 정상인데 터널처럼 보이는 것들</h2>
+<p>솔직히 말해 이 영역의 가장 큰 적은 공격자보다 오탐입니다.
+Elastic은 패킷 크기·엔트로피·서브도메인 수만으로 판단하면 "감당할 수 없는 양의 오탐"이 나온다고 경고합니다.</p>
+<p>대표적인 오탐 요인은 다음과 같습니다.</p>
+<ul>
+<li><strong>CDN</strong> — 콘텐츠 전송 네트워크는 무작위처럼 보이는 고유 서브도메인으로 CNAME 별칭을 만듭니다. 뉴스·스트리밍·대형 SNS 도메인도 길고 엔트로피가 높습니다.</li>
+<li><strong>안티바이러스의 평판 조회</strong> — SANS ISC의 사례로, Sophos 제품은 파일 해시를 담은 긴 이름을 DNS로 질의해 악성 여부를 확인합니다. 겉모습은 영락없는 터널입니다. 다른 보안 제품에서도 비슷한 방식이 보고됐습니다.</li>
+<li><strong>블록리스트·ASN 조회와 텔레메트리</strong> — 스팸 차단 목록(DNSBL) 조회나 IP 소유 정보 조회처럼 DNS를 '데이터 질의 창구'로 쓰는 정상 서비스가 있습니다.</li>
+<li><strong>메일 서버와 TXT 정상 용도</strong> — 메일 서버의 역방향 조회, SPF·DMARC, 인증서 발급용 도메인 소유 확인 TXT 레코드가 여기에 속합니다.</li>
+<li><strong>공유 리졸버</strong> — 여러 단말이 하나의 리졸버 IP로 합쳐 보이면 질의량이 부풀려집니다.</li>
+</ul>
+<p>마지막 항목은 특히 조심해야 합니다.
+Elastic의 조사 가이드는 리졸버 IP 전체를 예외로 두면 그 뒤에 숨은 감염 단말까지 가려질 수 있다고 경고합니다.
+그래서 화이트리스트는 '리졸버'가 아니라 '확인된 도메인' 단위로, 그리고 원래 단말을 식별한 뒤에 두는 것이 원칙입니다.</p>
+<p>반응적으로 화이트리스트를 늘려 가는 방식에도 한계는 있습니다.
+Elastic은 이 방식이 확장되지 않는다고 지적하며, 레코드 타입·레코드 크기·접근 패턴을 함께 보는 계층적 접근을 권합니다.
+완벽한 정답은 아직 없습니다. 환경마다 기준선을 쌓아 가는 수밖에 없습니다.</p>
+<hr />
+<h2>■ 대응 — 탐지 다음에 해야 할 일</h2>
+<p>탐지는 출발점일 뿐입니다. 터널이 설 자리를 줄이는 구조적 대응이 함께 가야 합니다.</p>
+<p><strong>1. 내부 리졸버 강제</strong>
+NSA는 2021년 지침에서 암호화 여부와 상관없이 기업의 DNS 트래픽은 지정된 기업 리졸버로만 보내고, 다른 리졸버는 비활성화·차단하라고 권고했습니다.
+GIAC 논문도 내부 리졸버를 우회해 인터넷으로 직접 나가는 DNS를 그 자체로 정책 위반 신호로 봅니다.
+모든 질의가 한 곳을 지나야 로그도, 차단도 가능해집니다.</p>
+<p><strong>2. DNS 방화벽(RPZ)</strong>
+RPZ(Response Policy Zone)는 ISC가 만든 DNS 방화벽 표준으로, BIND 9.8부터 지원됩니다.
+차단 목록을 DNS 존 형태로 배포하고, 해당 이름에 '존재하지 않음(NXDOMAIN)' 응답을 돌려주는 식으로 동작합니다.
+이름뿐 아니라 응답 IP, 네임서버 이름, 네임서버 IP를 조건으로 걸 수 있다는 점이 터널링 대응에 유용합니다.
+Unit 42가 추적한 캠페인들에서는 수십 개 도메인이 소수의 네임서버 IP를 공유했기 때문입니다.
+NSA·CISA가 권하는 보호 DNS(PDNS)도 이런 정책 리졸버를 바탕으로 C2·DGA 도메인을 막고, 질의 로그를 보관해 과거 침입을 소급 조사할 수 있게 합니다.</p>
+<p><strong>3. DoH 통제</strong>
+가장 까다로운 숙제입니다.
+DoH는 DNS를 HTTPS(443번 포트) 안에 넣어 암호화하기 때문에, 53번 포트만 보는 탐지 체계를 그대로 지나칩니다.
+Akamai는 2026년 9월 분석에서 DoH가 은밀한 C2, 'DNS 터널링 2.0'이라 부를 만한 유출, DNS 보안 우회에 악용될 수 있다고 정리했습니다.
+MITRE에도 DoH로 C2를 숨기는 도구들이 이미 올라 있습니다.</p>
+<p>권고는 대체로 일치합니다.
+관리 단말의 브라우저·OS에서 DoH를 끄거나 사내 리졸버로 고정하고, 알려진 공용 DoH 제공자의 도메인·IP를 차단하고, DoT·DoQ가 쓰는 853번 포트를 막습니다.
+카네기멜론대 SEI는 여기에 더해 '이미 뚫렸다고 가정하고' 탐지에 집중하라고 조언합니다.
+사내 리졸버 로그에는 흔적이 없는데 공용 DoH 서버와 통신하는 단말이 있다면, 그 자체가 조사할 이유가 됩니다.</p>
+<p><img alt="DNS 터널링 대응 4단계: 내부 리졸버 강제, RPZ DNS 방화벽과 보호 DNS, DoH·DoT 통제, SIEM 탐지와 단말 격리" src="./images/body-6.png" /></p>
+<p><strong>4. 경보 이후의 절차</strong>
+의심 경보가 확인되면, 재귀 리졸버에서 해당 상위 도메인을 차단하고, 원래 단말을 격리해 터널링 도구나 멀웨어를 찾습니다.
+같은 이름을 질의한 다른 단말이 있는지 범위를 넓혀 보는 것도 잊지 말아야 합니다.</p>
+<hr />
+<p>끝으로 한 마디만 더 드리겠습니다.</p>
+<p>DNS 터널링 탐지는 화려한 기술보다 꾸준한 기록에 가깝습니다.
+DNS 로그를 남기고, 단말과 프로세스를 연결하고, 우리 네트워크의 평범한 하루가 어떤 모습인지 기준선을 쌓아 두는 일입니다.
+Decoy Dog가 피해 단말보다 DNS 흔적으로 먼저 드러났다는 사실은 그 기록의 가치를 잘 보여 줍니다.</p>
+<p>"질의 하나는 거짓말을 해도, 질의의 패턴은 거짓말을 하지 못합니다."</p>
+<p>DNS 로그를 지금 당장 모을 가치가 있느냐고 물으신다면, 가장 값싸고도 오래 쓰는 보안 투자라고 답하겠습니다.</p>
+<hr />
+<p><strong>참고자료</strong></p>
+<ol>
+<li>MITRE ATT&amp;CK, T1071.004 Application Layer Protocol: DNS — <a href="https://attack.mitre.org/techniques/T1071/004">https://attack.mitre.org/techniques/T1071/004</a></li>
+<li>MITRE ATT&amp;CK, DET0400 Behavioral Detection of DNS Tunneling and Application Layer Abuse (2025) — <a href="https://attack.mitre.org/detectionstrategies/DET0400/">https://attack.mitre.org/detectionstrategies/DET0400/</a></li>
+<li>Palo Alto Networks Unit 42, DNS Tunneling in the Wild: Overview of OilRig's DNS Tunneling (2019) — <a href="https://unit42.paloaltonetworks.com/dns-tunneling-in-the-wild-overview-of-oilrigs-dns-tunneling/">https://unit42.paloaltonetworks.com/dns-tunneling-in-the-wild-overview-of-oilrigs-dns-tunneling/</a></li>
+<li>Unit 42, OilRig Deploys "ALMA Communicator" DNS Tunneling Trojan (2017) — <a href="https://unit42.paloaltonetworks.com/unit42-oilrig-deploys-alma-communicator-dns-tunneling-trojan/">https://unit42.paloaltonetworks.com/unit42-oilrig-deploys-alma-communicator-dns-tunneling-trojan/</a></li>
+<li>Unit 42, DNS Tunneling in the Wild (2023) — <a href="https://unit42.paloaltonetworks.com/dns-tunneling-in-the-wild/">https://unit42.paloaltonetworks.com/dns-tunneling-in-the-wild/</a></li>
+<li>Unit 42, Three Novel DNS Tunneling Campaigns (2024) — <a href="https://unit42.paloaltonetworks.com/three-dns-tunneling-campaigns/">https://unit42.paloaltonetworks.com/three-dns-tunneling-campaigns/</a></li>
+<li>Elastic, The plight to end tunnels — <a href="https://www.elastic.co/blog/plight-end-tunnel">https://www.elastic.co/blog/plight-end-tunnel</a></li>
+<li>Elastic Security, Potential DNS Tunneling via NULL or Long DNS Queries — <a href="https://www.elastic.co/guide/en/security/8.19/prebuilt-rule-8-19-36-potential-dns-tunneling-via-null-or-long-dns-queries.html">https://www.elastic.co/guide/en/security/8.19/prebuilt-rule-8-19-36-potential-dns-tunneling-via-null-or-long-dns-queries.html</a></li>
+<li>Splunk Lantern, DNS tunneling through randomized subdomains — <a href="https://lantern.splunk.com/Security/Use_Cases/Threat_Hunting/Monitoring_a_network_for_DNS_exfiltration/DNS_tunneling_through_randomized_subdomains">https://lantern.splunk.com/Security/Use_Cases/Threat_Hunting/Monitoring_a_network_for_DNS_exfiltration/DNS_tunneling_through_randomized_subdomains</a></li>
+<li>Splunk, Random Words on Entropy and DNS — <a href="https://www.splunk.com/en_us/blog/security/random-words-on-entropy-and-dns">https://www.splunk.com/en_us/blog/security/random-words-on-entropy-and-dns</a></li>
+<li>Splunk, Detecting DNS Exfiltration with Splunk: Hunting Your DNS Dragons — <a href="https://www.splunk.com/en_us/blog/security/detect-hunt-dns-exfiltration.html">https://www.splunk.com/en_us/blog/security/detect-hunt-dns-exfiltration.html</a></li>
+<li>SigmaHQ, DNS TXT Answer with Possible Execution Strings — <a href="https://detection.fyi/sigmahq/sigma/network/dns/net_dns_susp_txt_exec_strings/">https://detection.fyi/sigmahq/sigma/network/dns/net_dns_susp_txt_exec_strings/</a></li>
+<li>Greg Farnham, Detecting DNS Tunneling, GIAC GCIA Gold (2013) — <a href="https://giac.org/paper/gcia/1116/detecting-dns-tunneling/108367">https://giac.org/paper/gcia/1116/detecting-dns-tunneling/108367</a></li>
+<li>Cisco Talos, DNSMessenger (2017) — <a href="https://blog.talosintelligence.com/dnsmessenger/">https://blog.talosintelligence.com/dnsmessenger/</a></li>
+<li>Mandiant, SUNBURST Additional Technical Details (2020) — <a href="https://cloud.google.com/blog/topics/threat-intelligence/sunburst-additional-technical-details/">https://cloud.google.com/blog/topics/threat-intelligence/sunburst-additional-technical-details/</a></li>
+<li>Netresec, Targeting Process for the SolarWinds Backdoor — <a href="https://netresec.com/?b=212a6ad">https://netresec.com/?b=212a6ad</a></li>
+<li>BleepingComputer, Decoy Dog malware toolkit found after analyzing 70 billion daily DNS queries (2023) — <a href="https://www.bleepingcomputer.com/news/security/decoy-dog-malware-toolkit-found-after-analyzing-70-billion-daily-dns-queries/">https://www.bleepingcomputer.com/news/security/decoy-dog-malware-toolkit-found-after-analyzing-70-billion-daily-dns-queries/</a></li>
+<li>SANS ISC, Odd DNS Requests that are Normal (2019) — <a href="https://isc.sans.edu/diary/24844">https://isc.sans.edu/diary/24844</a></li>
+<li>Tor Project, DNS Pluggable Transport Survey — <a href="https://trac.torproject.org/projects/tor/wiki/doc/DnsPluggableTransport/Survey">https://trac.torproject.org/projects/tor/wiki/doc/DnsPluggableTransport/Survey</a></li>
+<li>iodine 매뉴얼 — <a href="https://man.archlinux.org/man/iodine.8.en">https://man.archlinux.org/man/iodine.8.en</a></li>
+<li>Kali Tools, dnscat2 — <a href="https://www.kali.org/tools/dnscat2">https://www.kali.org/tools/dnscat2</a></li>
+<li>Arno0x, DNSExfiltrator — <a href="https://github.com/Arno0x/DNSExfiltrator">https://github.com/Arno0x/DNSExfiltrator</a></li>
+<li>ISC, Response Policy Zones (RPZ) — <a href="https://www.isc.org/rpz/">https://www.isc.org/rpz/</a></li>
+<li>NSA·CISA, Selecting a Protective DNS Service (2021) — <a href="https://media.defense.gov/2021/Mar/03/2002593055/-1/-1/0/CSI_Selecting-Protective-DNS_UOO11765221.PDF">https://media.defense.gov/2021/Mar/03/2002593055/-1/-1/0/CSI_Selecting-Protective-DNS_UOO11765221.PDF</a></li>
+<li>NSA, Adopting Encrypted DNS in Enterprise Environments (2021) — <a href="https://www.nsa.gov/Press-Room/News-Highlights/Article/Article/2471956">https://www.nsa.gov/Press-Room/News-Highlights/Article/Article/2471956</a></li>
+<li>SEI CMU, DNS Over HTTPS: 3 Strategies for Enterprise Security Monitoring (2021) — <a href="https://www.sei.cmu.edu/blog/dns-over-https-3-strategies-for-enterprise-security-monitoring">https://www.sei.cmu.edu/blog/dns-over-https-3-strategies-for-enterprise-security-monitoring</a></li>
+<li>Akamai, Your DNS Is Hiding in HTTPS (2026) — <a href="https://www.akamai.com/blog/security/2026/sep/your-dns-hiding-https-why-it-matters">https://www.akamai.com/blog/security/2026/sep/your-dns-hiding-https-why-it-matters</a></li>
+<li>Cisco 2016 Annual Security Report — <a href="https://mkto.cisco.com/rs/564-WHV-323/images/cisco-asr-2016.pdf">https://mkto.cisco.com/rs/564-WHV-323/images/cisco-asr-2016.pdf</a></li>
+</ol>
+<p class="hashtags">#DNS터널링 #DNS터널링탐지 #SIEM #데이터유출 #위협헌팅 #DNS보안 #RPZ #DoH #보안관제 #사이버보안</p>
+
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
