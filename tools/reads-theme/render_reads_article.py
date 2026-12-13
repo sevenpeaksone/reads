@@ -23,6 +23,7 @@ def render_article(title, category, published_date, body_html):
         "TITLE_ESCAPED": html.escape(title),
         "CATEGORY_ESCAPED": html.escape(category),
         "DATE_ISO": published_date,
+        "READS_ICON_BASE64": base64.b64encode((THEME_DIR / "assets/7peaks-seven.svg").read_bytes()).decode("ascii"),
         "READS_THEME_CSS": (THEME_DIR / "reads_theme.css").read_text(encoding="utf-8"),
         "READS_THEME_INIT_JS": (THEME_DIR / "reads_theme_init.js").read_text(encoding="utf-8"),
         "READS_THEME_JS": (THEME_DIR / "reads_theme.js").read_text(encoding="utf-8"),

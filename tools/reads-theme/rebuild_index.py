@@ -28,6 +28,7 @@ THEME_URL = f"{BASE_URL}/assets/reads-theme.css?v={READS_THEME_VERSION}"
 with open(os.path.join(THEME_DIR, "reads_theme_init.js"), encoding="utf-8") as theme_file:
     READS_THEME_INIT_JS = theme_file.read().strip()
 THEME_HEAD = (
+    f'<link id="reads-favicon" rel="icon" type="image/svg+xml" href="{BASE_URL}/assets/7peaks-seven.svg">\n'
     f'<script id="reads-theme-init">{READS_THEME_INIT_JS}</script>\n'
     f'<script id="reads-theme-script" src="{BASE_URL}/assets/reads-theme.js?v={READS_THEME_VERSION}" defer></script>'
 )
@@ -401,6 +402,7 @@ POST_CHROME_JS = """<script id="site-chrome-js">
 </script>"""
 
 _OLD_CHROME_PATTERNS = [
+    r'<link id="reads-favicon"[^>]*>\n?',
     r'<script id="reads-theme-init"[^>]*>.*?</script>',
     r'<script id="reads-theme-script"[^>]*>.*?</script>',
     r'<style id="reads-article-theme"[^>]*>.*?</style>',
@@ -485,7 +487,7 @@ def ensure_post_chrome(cat_order=CAT_ORDER, base_dir="posts", list_suffix="목�
 data = collect()
 # 로고 에셋 폴더 보장 (실제 로고 파일 assets/logo.png 는 저장소에 커밋되어 있음)
 os.makedirs(os.path.join(SITE, "assets"), exist_ok=True)
-for asset_name in ("7peaks-wordmark-light.svg", "reads-world-b.webp", "reads-news-paper.webp"):
+for asset_name in ("7peaks-seven.svg", "7peaks-wordmark-light.svg", "reads-world-b.webp", "reads-news-paper.webp"):
     shutil.copyfile(os.path.join(THEME_DIR, "assets", asset_name),
                     os.path.join(SITE, "assets", asset_name))
 shutil.copyfile(os.path.join(THEME_DIR, "reads_theme.css"),
