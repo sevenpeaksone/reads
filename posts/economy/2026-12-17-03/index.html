@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+    <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>채권 듀레이션의 원리 — 금리가 1%p 오르면 채권 가격은 얼마나 떨어질까 — 7Peaks Reads</title>
+<link id="reads-favicon" rel="icon" type="image/svg+xml" href="/reads/assets/7peaks-seven.svg">
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/economy/index.html">경제 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">경제</span> <time class="date" datetime="2026-12-17">2026-12-17</time></div>
+    <h1>채권 듀레이션의 원리 — 금리가 1%p 오르면 채권 가격은 얼마나 떨어질까</h1>
+    <p><img alt="채권 듀레이션의 원리 — 금리가 1%p 오르면 채권 가격은 얼마나 떨어질까" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 채권 듀레이션을 정리해 보겠습니다.
+금리가 오르면 채권 가격이 내린다는 사실은 널리 알려져 있습니다. 듀레이션은 그다음 질문, 곧 "얼마나 내리는가"에 답하는 숫자입니다.
+결론부터 말씀드리면, 금리가 1%p 오를 때 채권 가격은 대략 수정 듀레이션만큼의 퍼센트로 떨어집니다. 수정 듀레이션이 8이면 약 8%입니다.</p>
+<p>이 글은 원리를 설명하는 교양 글이며, 특정 상품의 매수·매도를 권하는 투자 권유가 아닙니다.</p>
+<hr />
+<h2>■ 만기만으로는 부족했던 이유</h2>
+<p>채권 가격은 앞으로 받을 이자와 원금을 지금 가치로 환산해 더한 값입니다.
+환산에 쓰는 금리가 오르면 그 합이 줄어듭니다. 가격과 금리가 반대로 움직이는 까닭입니다.</p>
+<p>문제는 하락 폭입니다.
+흔히 만기가 길수록 많이 떨어진다고 말합니다. 방향은 맞지만 정확하지는 않습니다. 만기는 마지막 돈이 들어오는 날짜만 알려 줄 뿐, 그 전에 받는 이자의 크기와 시점은 담지 못하기 때문입니다.</p>
+<p>1938년, 전미경제연구소(NBER)에서 금리 자료를 연구하던 경제학자 프레더릭 맥컬리가 대안을 내놓았습니다.
+현금흐름 하나하나의 현재가치를 가중치로 삼아 돈을 받는 시점의 평균을 내자는 생각이었습니다. 그는 이 값에 듀레이션이라는 이름을 붙였습니다.</p>
+<hr />
+<h2>■ 맥컬리 듀레이션, 현금흐름의 무게중심</h2>
+<p>가상의 채권으로 직접 계산해 보겠습니다.
+액면 10,000원, 만기 3년, 표면금리 4%, 이자는 1년에 한 번, 시장 수익률도 4%라고 가정합니다. 실제 종목이 아니라 설명을 위한 가정값입니다.</p>
+<p>이 채권은 1년 뒤 400원, 2년 뒤 400원, 3년 뒤 10,400원을 줍니다.
+4%로 할인한 현재가치는 차례로 384.62원, 369.82원, 9,245.56원이고 합은 정확히 10,000원입니다.
+각 현재가치가 전체에서 차지하는 비중은 3.85%, 3.70%, 92.46%입니다.</p>
+<p>이 비중을 1년, 2년, 3년에 곱해 더하면 2.89년이 나옵니다.
+이것이 맥컬리 듀레이션입니다. 시간축 위에 현금흐름의 현재가치를 추처럼 올려놓았을 때 균형이 잡히는 받침점인 셈입니다.</p>
+<p><img alt="3년 만기 4% 이표채의 현금흐름과 맥컬리 듀레이션 2.89년을 시소로 나타낸 그림과 계산표" src="./images/body-1.png" /></p>
+<p>중간에 이자를 받는 이표채는 듀레이션이 늘 만기보다 짧습니다.
+반대로 이자 없이 만기에 한 번만 돈을 주는 무이표채는 추가 하나뿐이어서 듀레이션이 만기와 같습니다.</p>
+<hr />
+<h2>■ 수정 듀레이션, 가격 민감도로 바꾸기</h2>
+<p>맥컬리 듀레이션의 단위는 '년'입니다.
+여기에 작은 손질을 하면 가격 민감도가 됩니다. 맥컬리 듀레이션을 (1 + 수익률)로 나눈 값을 수정 듀레이션이라고 부릅니다. 이자를 1년에 여러 번 주는 채권이라면 수익률을 지급 횟수로 나눠 넣습니다.</p>
+<p>앞의 채권은 2.886 ÷ 1.04 = 2.78입니다.
+해석은 간단합니다. 금리가 1%p 오르면 가격이 약 2.78% 내립니다.</p>
+<p>검산해 보았습니다. 수익률을 5%로 올려 가격을 다시 계산하면 9,727.68원, 하락률은 2.72%입니다. 추정치 2.78%와 거의 같습니다.</p>
+<p>조건을 바꿔 네 가지 채권을 나란히 놓으면 차이가 분명해집니다. 모두 수익률 4%, 연 1회 지급을 가정한 계산입니다.</p>
+<table>
+<thead>
+<tr>
+<th>채권(가정)</th>
+<th>맥컬리 듀레이션</th>
+<th>수정 듀레이션</th>
+<th>금리 +1%p일 때 실제 가격 변화</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3년 이표채(4%)</td>
+<td>2.89년</td>
+<td>2.78</td>
+<td>−2.72%</td>
+</tr>
+<tr>
+<td>10년 이표채(4%)</td>
+<td>8.44년</td>
+<td>8.11</td>
+<td>−7.72%</td>
+</tr>
+<tr>
+<td>10년 무이표채</td>
+<td>10.00년</td>
+<td>9.62</td>
+<td>−9.13%</td>
+</tr>
+<tr>
+<td>30년 이표채(4%)</td>
+<td>17.98년</td>
+<td>17.29</td>
+<td>−15.37%</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="3년·10년 이표채, 10년 무이표채, 30년 이표채의 듀레이션과 금리 1%p 상승 시 가격 변화 비교 표" src="./images/body-2.png" /></p>
+<p>같은 10년 만기라도 이표채는 7.72%, 무이표채는 9.13% 떨어집니다.
+만기가 아니라 듀레이션이 하락 폭을 가른다는 점이 여기서 드러납니다.</p>
+<hr />
+<h2>■ 듀레이션을 좌우하는 세 가지</h2>
+<p>듀레이션은 세 요인에 따라 달라집니다.</p>
+<ul>
+<li><strong>만기</strong>: 길수록 듀레이션이 길어집니다. 다만 정비례하지는 않습니다. 표면금리 4% 채권의 만기를 10년에서 30년으로 세 배 늘려도 듀레이션은 8.44년에서 17.98년으로 2.1배쯤 늘어납니다. 먼 미래의 돈일수록 현재가치가 작아 무게가 덜 실리기 때문입니다.</li>
+<li><strong>표면금리</strong>: 낮을수록 듀레이션이 길어집니다. 10년 만기 기준으로 표면금리 8%면 7.64년, 4%면 8.44년, 2%면 9.07년, 0%면 10년입니다. 이자를 적게 줄수록 회수가 뒤로 몰립니다.</li>
+<li><strong>수익률</strong>: 낮을수록 듀레이션이 길어집니다. 같은 10년 4% 채권이라도 수익률 8%에서는 8.12년, 2%에서는 8.58년입니다.</li>
+</ul>
+<p><img alt="듀레이션을 좌우하는 세 요인인 만기·표면금리·수익률별 맥컬리 듀레이션 수치 카드" src="./images/body-3.png" /></p>
+<p>세 번째 요인은 곱씹어 볼 만합니다.
+저금리 시기에 발행된 채권은 표면금리도 낮고 수익률도 낮습니다. 듀레이션이 길어지는 조건이 겹칩니다. 금리가 바닥일 때 금리 위험은 오히려 가장 커져 있는 것입니다.</p>
+<hr />
+<h2>■ 볼록성, 직선 근사가 틀리는 지점</h2>
+<p>듀레이션에는 한계가 있습니다.
+채권 가격과 수익률의 관계는 직선이 아니라 아래로 볼록한 곡선입니다. 듀레이션은 그 곡선의 한 점에 그은 접선의 기울기입니다. 금리 변화가 작으면 접선과 곡선이 거의 겹치지만, 변화가 커지면 벌어집니다.</p>
+<p>10년 이표채로 확인하겠습니다.
+금리가 1%p 오르면 듀레이션 추정은 −8.11%, 실제는 −7.72%입니다. 금리가 1%p 내리면 추정은 +8.11%, 실제는 +8.53%입니다.
+오를 때는 예상보다 덜 떨어지고, 내릴 때는 예상보다 더 오릅니다. 이 휘어짐의 정도를 볼록성(convexity)이라고 부릅니다.</p>
+<p>충격이 커지면 차이도 커집니다. 금리가 3%p 오를 때 같은 채권의 듀레이션 추정은 −24.33%이지만 실제 하락은 −21.07%입니다. 30년 이표채라면 추정 −51.88%, 실제 −37.23%로 크게 어긋납니다. 볼록성 항을 더해 보정하면 각각 −20.70%, −32.98%로 실제에 한층 가까워집니다.</p>
+<p><img alt="10년 이표채의 가격-수익률 곡선과 접선을 비교해 볼록성을 보여주는 그래프와 추정 오차 표" src="./images/body-4.png" /></p>
+<p>한계는 더 있습니다.
+듀레이션은 신용 위험을 담지 않습니다. 시간이 흐르고 금리가 바뀌면 듀레이션 자체도 변합니다. 또 모든 만기의 금리가 같은 폭으로 움직인다는 가정 위에 서 있습니다.</p>
+<hr />
+<h2>■ 실효 듀레이션과 키레이트 듀레이션</h2>
+<p>이런 빈틈을 메우려고 나온 지표가 둘 있습니다.</p>
+<p><strong>실효 듀레이션</strong>은 금리에 따라 현금흐름 자체가 달라지는 채권에 씁니다. 발행자가 중도에 갚을 수 있는 채권이나 주택저당증권(MBS)이 그런 예입니다. 공식으로 풀지 않고, 평가 모형에서 수익률곡선을 위아래로 조금씩 움직인 뒤 가격을 다시 계산해 민감도를 구합니다.</p>
+<p><strong>키레이트 듀레이션</strong>은 특정 만기 지점의 금리만 움직였을 때의 민감도입니다. 2년 금리는 오르고 30년 금리는 그대로인 경우처럼, 수익률곡선의 모양이 바뀌는 위험을 나눠서 봅니다. 지점별 값을 모두 더하면 실효 듀레이션이 됩니다.</p>
+<hr />
+<h2>■ 채권 ETF·펀드의 듀레이션 읽는 법</h2>
+<p>채권 ETF와 펀드는 상품 정보에 평균 듀레이션을 공시합니다. 읽을 때 기억할 점은 세 가지입니다.</p>
+<p>첫째, 평균 만기와 듀레이션은 다른 숫자입니다.
+만기 20년 이상 미국 국채를 담는 한 ETF는 2026년 10월 기준 가중평균 만기가 약 26년, 실효 듀레이션이 약 14.9년으로 표시되어 있습니다. 가격 민감도를 가늠할 때 볼 것은 듀레이션입니다.</p>
+<p>둘째, 거칠게 곱해 보면 됩니다.
+듀레이션 5년인 펀드는 금리가 1%p 오르면 약 5%, 15년인 펀드는 약 15% 떨어진다고 어림합니다. 볼록성 때문에 실제 폭은 조금 다릅니다.</p>
+<p>셋째, 펀드에는 만기가 없습니다.
+개별 채권은 시간이 지나면 듀레이션이 줄어 만기에 원금으로 돌아옵니다. 펀드는 채권을 계속 교체하므로 듀레이션이 비슷한 범위에 머뭅니다. 공시된 수치도 특정 날짜의 값이니 시점을 확인하시길 권합니다.</p>
+<hr />
+<h2>■ 면역 전략, 금리가 움직여도 흔들리지 않게</h2>
+<p>듀레이션은 위험을 재는 데서 그치지 않고 위험을 없애는 데도 쓰입니다.</p>
+<p>영국의 계리사 프랭크 레딩턴은 1952년 논문에서 면역(immunization)이라는 개념을 제시했습니다. 자산과 부채의 금리 민감도를 맞춰, 금리가 변해도 순자산이 영향을 받지 않게 한다는 생각입니다. 1971년에는 피셔와 웨일이 조건을 다듬었습니다. 자산의 평균 듀레이션을 돈이 필요한 시점까지의 기간과 맞추라는 것입니다.</p>
+<p>숫자로 보겠습니다. 7년 뒤 1억 원을 지급해야 한다고 가정합니다. 수익률 4%에서 이 부채의 현재가치는 약 7,599만 원입니다.
+이 돈을 3년 무이표채에 42.9%, 10년 무이표채에 57.1% 나눠 넣으면 자산의 듀레이션이 7년이 됩니다.
+금리가 곧바로 3%로 내리든 5%로 오르든 자산과 부채의 차이는 40만 원 안팎, 부채의 0.1%에도 못 미칩니다.
+같은 돈을 10년 무이표채에만 넣었다면 금리 5%에서 약 201만 원이 모자랍니다.</p>
+<p><img alt="7년 뒤 1억 원 부채에 자산 듀레이션을 맞춘 면역 전략과 불일치 사례의 금리 변화별 차이 비교" src="./images/body-5.png" /></p>
+<p>연기금과 보험사가 장기채를 꾸준히 사는 이유가 여기에 있습니다. 수십 년 뒤 지급할 연금과 보험금이 긴 듀레이션의 부채이기 때문입니다.
+국내에서도 금융위원회가 2025년 10월 보험사의 자산·부채 듀레이션 차이를 뜻하는 '듀레이션갭'을 2026년부터 공시하게 하고 2027년부터 경영실태평가에 반영하겠다고 발표했습니다.</p>
+<p>면역 전략도 완전하지는 않습니다. 시간이 지나면 듀레이션이 어긋나 주기적으로 다시 맞춰야 하고, 금리가 만기별로 다르게 움직이면 틈이 생깁니다.</p>
+<hr />
+<h2>■ 2022년과 실리콘밸리은행이 보여준 것</h2>
+<p>예전에는 듀레이션이 교과서 속 용어에 가까웠습니다. 2022년 이후에는 뉴스에 등장하는 단어가 되었습니다.</p>
+<p>2022년 미국 연방준비제도는 기준금리 목표범위를 0~0.25%에서 4.25~4.50%로 올렸습니다. 미국 10년물 국채 금리는 한 해 동안 1.5% 안팎에서 3.9% 안팎으로 뛰었습니다.
+결과는 듀레이션 순서대로였습니다. 미국 종합채권지수는 약 13% 하락해 1976년 산출 이후 최악의 해를 기록했습니다. 이전 최악은 1994년의 −2.9%였습니다. 10년물 국채의 총수익률은 약 −17.8%, 만기 20년 이상 국채를 담은 ETF는 −31.4%였습니다.</p>
+<p><img alt="2022년 미국 종합채권지수·10년물 국채·20년 이상 국채 ETF의 수익률 비교 막대 차트" src="./images/body-6.png" /></p>
+<p>이듬해 3월에는 실리콘밸리은행(SVB)이 무너졌습니다.
+이 은행은 급증한 예금을 장기 증권에 넣었습니다. 2022년 말 만기보유 증권은 장부가 913억 달러, 가중평균 듀레이션 6.2년이었고 대부분 만기 10년 이상의 주택저당증권이었습니다. 금리가 오르자 이 증권의 공정가치는 762억 달러로 내려갔습니다. 미실현 손실 151억 달러는 자기자본 약 163억 달러에 맞먹는 규모였습니다.</p>
+<p>반면 부채인 예금은 언제든 빠져나갈 수 있는 돈이었습니다.
+연준은 사후 보고서에서 장기 듀레이션 증권과 단기 듀레이션 예금 사이의 구조적 불일치를 지적했습니다. 금리가 오르는 동안 헤지를 줄였다는 점도 함께 짚었습니다.
+2023년 3월 8일 은행이 증권 210억 달러어치를 팔아 세후 약 18억 달러의 손실을 확정했다고 밝히자, 다음 날 하루에 400억 달러가 넘는 예금이 빠져나갔습니다. 은행은 3월 10일 문을 닫았습니다.</p>
+<p>면역 전략과 정반대의 사례입니다. 자산과 부채의 듀레이션이 어긋나 있으면 금리 변화는 곧장 자본을 깎습니다.</p>
+<hr />
+<p>정리하면 이렇습니다.</p>
+<p>맥컬리 듀레이션은 돈을 돌려받는 평균 시점이고, 수정 듀레이션은 금리 1%p에 대한 가격 변화율입니다. 만기가 길수록, 표면금리와 수익률이 낮을수록 길어집니다. 금리 변화가 크면 볼록성만큼 어긋나고, 신용 위험과 금리 곡선의 모양 변화는 따로 살펴야 합니다.</p>
+<p>"듀레이션은 금리 앞에서 채권이 얼마나 흔들리는지를 재는 자입니다."</p>
+<p>채권이나 채권 펀드를 살펴보실 때 수익률 옆에 적힌 듀레이션을 함께 읽어 보시면 좋겠습니다. 채권이 안전하냐고 물으신다면, 그 숫자가 몇인지부터 되묻는 것으로 답을 시작하겠습니다.</p>
+<hr />
+<p><strong>참고자료</strong></p>
+<ul>
+<li><a href="https://en.wikipedia.org/wiki/Duration_(finance)">Wikipedia, "Duration (finance)"</a></li>
+<li><a href="https://people.duke.edu/~charvey/classes/ba350/bondval/duration.htm">Campbell Harvey(Duke 대학) 강의노트, "Duration"</a></li>
+<li><a href="https://www.pimco.com/kr/ko/resources/education/understanding-duration">PIMCO, "듀레이션의 이해"</a></li>
+<li><a href="https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/curve-based-and-empirical-fixed-income-risk-measures">CFA Institute, "Curve-Based and Empirical Fixed-Income Risk Measures"</a></li>
+<li><a href="https://en.wikipedia.org/wiki/Bond_convexity">Wikipedia, "Bond convexity"</a></li>
+<li><a href="https://en.wikipedia.org/wiki/Immunization_(finance)">Wikipedia, "Immunization (finance)"</a></li>
+<li><a href="https://www.fsc.go.kr/po010105/85446?curPage=70">금융위원회 보도자료(2025.10.20), 보험부채 할인율 현실화 방안 및 듀레이션갭 규제방안</a></li>
+<li><a href="https://www.federalreserve.gov/publications/2023-April-SVB-Evolution-of-Silicon-Valley-Bank.htm">미국 연방준비제도이사회(2023.4), SVB 감독·규제 검토 보고서 — Evolution of Silicon Valley Bank</a></li>
+<li><a href="https://www.federalreserve.gov/publications/2023-april-svb-executive-summary.htm">미국 연방준비제도이사회(2023.4), 같은 보고서 Executive Summary</a></li>
+<li><a href="https://blogs.cfainstitute.org/marketintegrity/2023/03/13/the-svb-collapse-fasb-should-eliminate-hide-til-maturity-accounting/">CFA Institute 블로그(2023.3.13), "The SVB Collapse"</a></li>
+<li><a href="https://www.stlouisfed.org/on-the-economy/2023/jan/many-interest-rates-2022">세인트루이스 연방준비은행(2023.1), "The Many Interest Rates in 2022"</a></li>
+<li><a href="https://aswathdamodaran.blogspot.com/2023/01/data-update-3-for-2023-inflation-and.html">Aswath Damodaran(2023.1), "Data Update 3 for 2023: Inflation and Interest Rates"</a></li>
+<li><a href="https://fortune.com/2022/12/31/treasury-market-record-annual-loss-2022-worst-year-ever-2023-forecast/">Fortune/Bloomberg(2022.12.31), 2022년 미 국채 시장 연간 손실</a></li>
+<li><a href="https://www.cnbc.com/2023/02/07/should-you-buy-bonds-right-now.html">CNBC(2023.2.7), 2022년 미국 종합채권지수 수익률</a></li>
+<li><a href="https://www.blackrock.com/uk/intermediaries/products/239454/">BlackRock, iShares 20+ Year Treasury Bond ETF 상품 정보</a></li>
+</ul>
+<p>본문의 계산 예시는 액면 10,000원·연 1회 이자 지급·수익률 4%를 가정해 직접 계산한 값이며, 실제 상품의 수치가 아닙니다. 이 글은 투자 권유가 아닙니다.</p>
+<p class="hashtags">#채권듀레이션 #듀레이션 #수정듀레이션 #맥컬리듀레이션 #볼록성 #금리와채권가격 #채권ETF #면역전략 #자산부채관리 #경제공부</p>
+
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>

@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+    <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>인증서 투명성(CT)의 원리 — 오발급 TLS 인증서는 어떻게 들키는가 — 7Peaks Reads</title>
+<link id="reads-favicon" rel="icon" type="image/svg+xml" href="/reads/assets/7peaks-seven.svg">
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-17">2026-12-17</time></div>
+    <h1>인증서 투명성(CT)의 원리 — 오발급 TLS 인증서는 어떻게 들키는가</h1>
+    <p><img alt="인증서 투명성(CT)의 원리 — 오발급 TLS 인증서는 어떻게 들키는가" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 인증서 투명성(Certificate Transparency, 이하 CT)을 정리해 보겠습니다.
+CT는 공인 인증기관(CA)이 발급한 TLS 인증서를 누구나 볼 수 있는 공개 로그에 남기도록 강제하는 체계입니다.
+로그가 어떻게 만들어지고, 브라우저와 운영자가 그 로그를 어떻게 쓰는지를 순서대로 살펴봅니다.</p>
+<p>먼저 결론을 세 줄로 적어 둡니다.</p>
+<ul>
+<li>로그는 머클 트리로 만든 추가 전용 장부입니다. 한번 들어간 기록은 몰래 지우거나 바꿀 수 없습니다.</li>
+<li>인증서에는 로그가 서명한 약속인 SCT가 붙습니다. 브라우저는 SCT가 부족한 인증서를 거부합니다.</li>
+<li>CT는 오발급을 막아 주지 않습니다. 드러나게 할 뿐이고, 들여다보는 일은 도메인 주인의 몫입니다.</li>
+</ul>
+<hr />
+<h2>■ 2011년, 아무도 보지 못한 7주</h2>
+<p>CT가 나온 배경에는 네덜란드 인증기관 DigiNotar 사건이 있습니다.</p>
+<p>공격자는 2011년 6월에 DigiNotar 내부로 침입했습니다.
+7월 10일에는 <code>*.google.com</code> 용 가짜 인증서가 발급됐습니다.
+이 사실이 바깥에 알려진 것은 8월 28일 무렵입니다.
+이란의 여러 통신사에서 인증서 이상이 관찰됐고, Chrome의 인증서 고정 기능이 가짜 인증서를 걸러 내면서 드러났습니다.
+발급부터 발견까지 약 7주가 걸린 셈입니다.</p>
+<p>조사를 맡은 Fox-IT의 보고서에 따르면 확인된 가짜 인증서만 531장이었습니다.
+가짜 google.com 인증서로 접속을 시도한 고유 IP는 약 30만 개였고, 99% 이상이 이란에서 나왔습니다.
+DigiNotar는 그해 9월 파산했습니다.</p>
+<p>문제의 핵심은 침입 자체보다 구조에 있었습니다.
+브라우저는 수백 곳의 CA를 신뢰합니다.
+그중 한 곳만 잘못 발급해도 어떤 도메인이든 위조할 수 있습니다.
+그런데 CA가 무엇을 발급했는지 밖에서 확인할 방법이 없었습니다.</p>
+<p>Google의 벤 로리와 애덤 랭글리 등은 이 지점을 겨냥했습니다.
+발급을 막기는 어렵더라도, 모든 발급을 공개 장부에 남기게 하자는 발상입니다.
+2013년 3월 Google이 첫 로그를 가동했고, 같은 해 6월 RFC 6962가 나왔습니다.</p>
+<p><img alt="CT의 등장과 확산 연표: 2011년 DigiNotar 사건부터 2025년 Firefox 강제와 Static CT 수용까지" src="./images/body-1.png" /></p>
+<hr />
+<h2>■ 지울 수 없는 장부, 머클 트리</h2>
+<p>CT 로그는 인증서를 잎으로 삼는 머클 트리입니다.
+머클 트리의 기본 구조는 이전 글에서 다뤘으므로, 여기서는 CT가 이 구조에서 얻는 두 가지 증명만 짚겠습니다.</p>
+<p>해시 함수는 SHA-256입니다.
+잎을 해시할 때는 앞에 <code>0x00</code>, 내부 노드를 해시할 때는 <code>0x01</code> 한 바이트를 붙입니다.
+잎과 노드를 서로 바꿔치기하는 공격을 막기 위한 장치입니다.</p>
+<p>첫째는 포함 증명입니다.
+어떤 인증서가 로그에 들어 있는지 확인하려고 로그 전체를 내려받을 필요는 없습니다.
+그 잎에서 루트까지 올라가는 길의 형제 해시만 있으면 루트를 다시 계산할 수 있습니다.
+필요한 해시는 대략 log₂(n)개입니다.
+잎이 10억 개인 로그라도 30개 안팎, 1KB 남짓이면 충분합니다.</p>
+<p>둘째는 일관성 증명입니다.
+어제의 트리가 오늘의 트리 안에 그대로 들어 있는지를 보여 줍니다.
+로그가 과거 기록을 지우거나 고쳤다면 이 증명은 만들어지지 않습니다.
+'추가 전용'이라는 성질은 운영자의 선의가 아니라 이 증명으로 보장됩니다.</p>
+<p>로그는 주기적으로 트리의 크기와 루트 해시에 서명해 공개합니다.
+이것을 STH(Signed Tree Head)라고 부릅니다.
+같은 로그가 서로 모순되는 STH 두 개에 서명했다면, 그 두 서명이 곧 부정의 증거가 됩니다.</p>
+<p><img alt="잎 8개짜리 머클 트리에서 인증서 2의 포함 증명에 필요한 형제 해시 3개와 서명된 루트" src="./images/body-2.png" /></p>
+<hr />
+<h2>■ 발급 전에 먼저 기록한다, 사전인증서와 SCT</h2>
+<p>로그에 인증서를 제출하면 로그는 SCT(Signed Certificate Timestamp)를 돌려줍니다.
+SCT는 "정해진 시간 안에 이 인증서를 트리에 넣겠다"는 로그의 서명입니다.
+이 기한을 MMD(최대 병합 지연)라고 합니다.</p>
+<p>여기서 순서 문제가 생깁니다.
+SCT를 인증서 안에 넣으려면 인증서가 완성되기 전에 SCT를 받아야 합니다.
+그런데 SCT를 받으려면 로그에 낼 인증서가 있어야 합니다.</p>
+<p>사전인증서가 이 문제를 풉니다.
+CA는 최종 인증서와 내용이 같되 '독(poison)' 확장을 하나 넣은 사전인증서를 먼저 만듭니다.
+이 확장은 필수 처리 항목으로 표시돼 있어, 일반 TLS 클라이언트는 사전인증서를 거부합니다.
+실제 서버에는 쓸 수 없고 기록에만 쓰이는 인증서입니다.
+CA는 이것을 로그에 내고 SCT를 받은 다음, SCT를 담은 최종 인증서를 발급합니다.</p>
+<p><img alt="사전인증서 생성부터 SCT 반환, 최종 인증서 발급, 브라우저 검증까지 여섯 단계 발급 흐름" src="./images/body-3.png" /></p>
+<p>SCT를 브라우저까지 전달하는 길은 RFC 6962에 세 가지로 정해져 있습니다.</p>
+<ul>
+<li><strong>인증서 내장</strong>: X.509 확장에 SCT 목록을 넣습니다. 서버 설정을 바꿀 필요가 없어 사실상 표준입니다.</li>
+<li><strong>TLS 확장</strong>: 서버가 SCT를 직접 확보해 핸드셰이크에 실어 보냅니다. 운영 부담이 서버 쪽으로 옵니다.</li>
+<li><strong>OCSP 스테이플링</strong>: CA가 OCSP 응답에 SCT를 넣고, 서버가 그 응답을 함께 제시합니다.</li>
+</ul>
+<p>셋 중 OCSP 방식은 퇴장하는 중입니다.
+Chrome은 148 버전(2026년 5월 출시)부터 OCSP로 온 SCT를 정책 충족에 세지 않습니다.
+이 방식의 사용 비중이 TLS 핸드셰이크 1,000만 건 가운데 1건에도 못 미쳤기 때문입니다.</p>
+<p><img alt="SCT 전달 방식 3가지 비교 표: 인증서 내장, TLS 확장, OCSP 스테이플링" src="./images/body-4.png" /></p>
+<hr />
+<h2>■ 브라우저가 문지기가 되다</h2>
+<p>로그가 있어도 CA가 기록하지 않으면 소용이 없습니다.
+그래서 브라우저가 강제 수단을 맡았습니다.
+SCT가 충분하지 않은 인증서는 연결 단계에서 거부합니다.</p>
+<p>Chrome은 2015년 EV 인증서부터 CT를 요구했습니다.
+같은 해 9월, Symantec 계열 CA가 Google 몰래 google.com 용 사전인증서를 발급한 일이 로그에서 발견됐습니다.
+후속 조사에서 Google은 로그만 보고 의심스러운 인증서를 더 찾아냈고, Symantec의 재감사에서는 수천 장이 추가로 확인됐습니다.
+CT가 쓸모를 입증한 첫 사례였습니다.
+Chrome은 2018년 4월 30일 이후 발급되는 모든 공인 인증서로 요구 범위를 넓혔습니다.</p>
+<p>현재 Chrome 정책에서 인증서 내장 SCT는 세 조건을 모두 채워야 합니다.</p>
+<ol>
+<li>현재 인정되는 로그의 SCT가 하나 이상 있을 것</li>
+<li>서로 다른 로그의 SCT가 유효기간 180일 이하면 2개, 넘으면 3개 있을 것</li>
+<li>그중 최소 2개는 운영 주체가 서로 다른 로그일 것</li>
+</ol>
+<p>세 번째 조건은 눈여겨볼 만합니다.
+로그 하나가 거짓 SCT를 내줄 수 있다는 가정을 깔고, 서로 다른 운영자 둘이 동시에 공모해야만 속일 수 있도록 설계한 것입니다.</p>
+<p>Apple도 2018년부터 비슷한 정책을 적용합니다.
+최소 2개의 SCT를 요구하고, 유효기간 181일 이상이면 3개가 필요합니다.
+Safari만이 아니라 앱의 TLS 연결에도 적용되므로, 기준에 못 미치는 인증서는 앱 통신까지 끊습니다.
+Firefox는 2025년 2월 135 버전부터 데스크톱에서 CT를 강제하기 시작했습니다.</p>
+<p>사설 CA는 대상이 아닙니다.
+세 브라우저 모두 기본 탑재된 공인 루트에서 나온 인증서에만 CT를 요구합니다.
+사내망에서 자체 루트로 발급한 인증서에는 SCT가 없어도 됩니다.</p>
+<p><img alt="Chrome, Apple, Firefox의 인증서 투명성 정책 비교 표" src="./images/body-5.png" /></p>
+<hr />
+<h2>■ 모니터와 감사자, 그리고 crt.sh</h2>
+<p>로그를 지켜보는 역할은 둘로 나뉩니다.</p>
+<p>모니터는 로그의 새 항목을 전부 내려받아 살핍니다.
+관심 도메인의 인증서가 새로 나왔는지 찾고, 항목들로 루트 해시를 다시 계산해 STH와 맞는지도 확인합니다.
+감사자는 일부 정보만으로 로그를 검증합니다.
+STH 사이의 일관성 증명과 개별 인증서의 포함 증명을 확인하는 쪽입니다.</p>
+<p>실무자가 가장 먼저 만나는 도구는 crt.sh입니다.
+인증기관 Sectigo가 운영하는 무료 검색 서비스로, 주요 로그를 모아 색인해 둡니다.
+검색창에 <code>%.example.com</code> 을 넣으면 그 도메인 아래로 발급된 인증서가 모두 나옵니다.
+계정 없이 데이터베이스에 직접 붙을 수도 있습니다.</p>
+<pre><code>psql -h crt.sh -p 5432 -U guest certwatch
+</code></pre>
+<p>Cloudflare Radar의 CT 화면이나 Censys 같은 서비스도 같은 로그를 다른 방식으로 보여 줍니다.</p>
+<hr />
+<h2>■ 보안 운영에서 보는 두 방향</h2>
+<p>CT 로그는 방어자에게도, 공격자에게도 같은 내용을 보여 줍니다.</p>
+<p>첫 번째 방향은 노출 관리입니다.
+인증서의 SAN에 적힌 호스트명은 전부 공개됩니다.
+<code>staging</code>, <code>admin</code>, <code>vpn</code> 같은 내부용 이름으로 공인 인증서를 받으면 그 이름이 그대로 검색됩니다.
+더구나 로그 조회는 대상 서버에 접속하지 않으므로 흔적도 남지 않습니다.
+이름을 숨겨서 지키려던 서비스가 있다면 그 전제를 다시 보시길 권합니다.
+와일드카드 인증서를 쓰면 개별 이름은 가려지지만, 키 하나의 영향 범위가 넓어지는 대가가 따릅니다.</p>
+<p>두 번째 방향은 자사 도메인 오발급 탐지입니다.
+쓰지 않는 CA에서 우리 도메인 인증서가 나왔다면 사고의 신호입니다.
+다만 탐지는 저절로 이뤄지지 않습니다.</p>
+<p>2025년 9월의 1.1.1.1 사건이 좋은 예입니다.
+크로아티아의 Fina CA가 2024년 2월부터 2025년 8월 사이 Cloudflare의 DNS 주소 1.1.1.1에 대한 인증서 12장을 허락 없이 발급했습니다.
+기록은 로그에 계속 있었습니다.
+그런데 CT 로그를 직접 운영하는 Cloudflare조차 외부 제보를 받고서야 알았습니다.
+Cloudflare가 스스로 밝힌 원인은 세 가지였습니다.
+IP 주소 인증서는 알림 대상이 아니었습니다.
+알림이 너무 많아 수동 검토가 따라가지 못했습니다.
+그 소음 때문에 모든 도메인에 알림을 켜 두지도 않았습니다.</p>
+<p>여기서 운영 점검 항목을 뽑아 볼 수 있습니다.</p>
+<ul>
+<li>보유 도메인 전체와 IP 주소 인증서까지 감시 대상에 넣었는가</li>
+<li>허용한 CA 목록과 대조해 예외만 알리도록 걸렀는가</li>
+<li>알림을 받는 사람과 폐기 요청 절차가 정해져 있는가</li>
+</ul>
+<hr />
+<h2>■ 타일로 바뀌는 로그, Static CT</h2>
+<p>CT의 가장 큰 최근 변화는 로그를 읽는 방식입니다.</p>
+<p>RFC 6962 로그는 관계형 데이터베이스 위에서 동적 API로 응답합니다.
+발급량이 늘면서 이 구조가 한계에 닿았습니다.
+Let's Encrypt는 자사 로그의 연간 클라우드 비용이 백만 달러대에 가까워졌다고 밝혔습니다.
+반기 단위로 쪼갠 로그 조각 하나가 7~10TB에 이르렀습니다.
+MMD를 지키지 못해 규정 위반이 된 로그도 여럿 나왔습니다.</p>
+<p>2023년 필리포 발소르다가 제안한 Static CT API는 조회 쪽을 정적 파일로 바꿉니다.
+트리를 해시 256개짜리 '타일'로 잘라 그대로 내려받게 하는 방식입니다.
+가득 찬 타일은 영원히 바뀌지 않으므로 CDN과 오브젝트 스토리지에 올려 두면 됩니다.
+제출 API는 그대로여서 CA 쪽 변경은 거의 없습니다.</p>
+<p>예전에는 SCT를 먼저 내주고 최대 24시간 안에 병합하는 것이 관행이었습니다.
+지금의 타일 로그는 순번을 확정한 뒤에 SCT를 내주고, 그 순번을 SCT 안에 적어 둡니다.
+Chrome의 현행 로그 정책은 타일 로그의 MMD를 1분 이하로 요구합니다.</p>
+<p>구현체도 여럿입니다.
+발소르다의 Sunlight, Google의 Tessera 계열, Cloudflare의 Azul 등이 있습니다.
+Let's Encrypt의 회고 글에 따르면 단일 서버로 돌리는 Sunlight 로그의 총비용은 연 1만 달러 수준으로 추정됩니다.</p>
+<p>전환은 이미 상당히 진행됐습니다.
+Chrome은 2025년 3월 134 버전부터 타일 로그의 SCT를 받기 시작했습니다.
+Let's Encrypt는 RFC 6962 로그를 2025년 11월 읽기 전용으로 돌리고 2026년 2월 말에 종료했습니다.
+Chrome은 2027년 1월 1일 이후 신청하는 로그에 Static CT만 허용한다고 정책에 적었습니다.</p>
+<p>자체 모니터를 운영하신다면 확인할 점이 하나 있습니다.
+조회 API가 호환되지 않으므로 수집기가 타일 로그를 읽지 못하면 로그의 일부만 보게 됩니다.</p>
+<p><img alt="RFC 6962 로그와 Static CT 타일 로그 비교 표" src="./images/body-6.png" /></p>
+<hr />
+<h2>■ CT가 해 주지 않는 일</h2>
+<p>CT의 한계도 분명합니다.</p>
+<p>우선 CT는 예방 장치가 아닙니다.
+오발급된 인증서도 SCT만 갖추면 브라우저를 통과합니다.
+피해를 줄이는 것은 로그가 아니라 그 로그를 보고 폐기를 요구하는 사람입니다.</p>
+<p>SCT는 약속일 뿐이라는 점도 있습니다.
+브라우저는 대개 SCT의 서명만 확인합니다.
+실제로 트리에 들어갔는지까지 매번 확인하지는 않습니다.
+포함 증명을 로그에 직접 물으면 사용자가 방문한 사이트가 로그 운영자에게 드러나기 때문입니다.
+Chrome이 일부 사용자를 대상으로 확률적인 SCT 감사를 하는 것으로 알려져 있지만, 전수 확인은 아닙니다.</p>
+<p>로그가 상대에 따라 다른 트리를 보여 주는 경우를 잡으려면 관찰자들이 STH를 서로 맞춰 봐야 합니다.
+RFC 6962는 이 방식을 별도 문서로 미뤘고, 널리 쓰이는 표준은 아직 없습니다.
+운영자 다양성 조건이 현실적인 보완책 역할을 하고 있습니다.</p>
+<p>마지막으로 브라우저 밖의 클라이언트가 남습니다.
+일부 라이브러리와 DNS 클라이언트는 SCT를 확인하지 않습니다.
+1.1.1.1 사건이 무거웠던 까닭도 여기에 있습니다.</p>
+<hr />
+<p>정리하면 이렇습니다.</p>
+<p>CT는 인증기관을 믿을지 말지의 문제를, 인증기관이 한 일을 볼 수 있는지의 문제로 바꿨습니다.
+머클 트리는 기록을 지울 수 없게 했고, 브라우저는 기록 없는 인증서를 받지 않게 했습니다.
+남은 빈칸은 하나입니다.</p>
+<p>"기록은 로그가 하지만, 발견은 보는 사람이 합니다."</p>
+<p>우리 도메인 이름으로 지난달 어떤 인증서가 발급됐는지 누가 물으신다면, 바로 답할 수 있는 조직이 되어 있길 바랍니다.</p>
+<hr />
+<h2>참고자료</h2>
+<ul>
+<li><a href="https://www.rfc-editor.org/rfc/rfc6962.txt">RFC 6962: Certificate Transparency</a></li>
+<li><a href="https://googlechrome.github.io/CertificateTransparency/ct_policy.html">Chrome Certificate Transparency Policy</a></li>
+<li><a href="https://googlechrome.github.io/CertificateTransparency/log_policy.html">Chrome Certificate Transparency Log Policy</a></li>
+<li><a href="https://support.apple.com/en-us/103214">Apple's Certificate Transparency policy</a></li>
+<li><a href="https://certificate.transparency.dev/howctworks/">How CT Works — certificate.transparency.dev</a></li>
+<li><a href="https://letsencrypt.org/2025/08/14/rfc-6962-logs-eol">Let's Encrypt: End of Life Plan for RFC 6962 Certificate Transparency Logs</a></li>
+<li><a href="https://letsencrypt.org/2025/06/11/reflections-on-a-year-of-sunlight">Let's Encrypt: Reflections on a Year of Sunlight</a></li>
+<li><a href="https://c2sp.org/static-ct-api">C2SP: Static CT API 명세</a></li>
+<li><a href="https://groups.google.com/a/chromium.org/g/ct-policy/c/6ewCgspeyZE">Chrome CT 정책 공지: OCSP 전달 SCT 지원 종료</a></li>
+<li><a href="https://security.googleblog.com/2015/09/improved-digital-certificate-security.html">Google Security Blog: Improved Digital Certificate Security (2015)</a></li>
+<li><a href="https://security.googleblog.com/2015/10/sustaining-digital-certificate-security.html">Google Security Blog: Sustaining Digital Certificate Security (2015)</a></li>
+<li><a href="https://blog.cloudflare.com/unauthorized-issuance-of-certificates-for-1-1-1-1">Cloudflare: Addressing the unauthorized issuance of multiple TLS certificates for 1.1.1.1</a></li>
+<li><a href="https://groups.google.com/a/mozilla.org/g/dev-platform/c/ueq_33tA_iQ">Mozilla: Certificate Transparency is now enforced in Firefox 135</a></li>
+<li><a href="https://spectrum.ieee.org/diginotar-certificate-authority-breach-crashes-egovernment-in-the-netherlands">IEEE Spectrum: DigiNotar Certificate Authority Breach</a></li>
+<li><a href="https://en.wikipedia.org/wiki/DigiNotar">Wikipedia: DigiNotar</a></li>
+<li><a href="https://crt.sh/">crt.sh</a></li>
+</ul>
+<p class="hashtags">#인증서투명성 #CertificateTransparency #CT로그 #SCT #머클트리 #TLS인증서 #crtsh #StaticCT #웹보안 #PKI</p>
+
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
