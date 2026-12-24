@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+    <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NTP 시간 동기화의 원리 — 서버들은 어떻게 같은 시각에 합의할까 — 7Peaks Reads</title>
+<link id="reads-favicon" rel="icon" type="image/svg+xml" href="/reads/assets/7peaks-seven.svg">
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-25">2026-12-25</time></div>
+    <h1>NTP 시간 동기화의 원리 — 서버들은 어떻게 같은 시각에 합의할까</h1>
+    <p><img alt="NTP 시간 동기화의 원리 대표 이미지: 세 시계의 합의와 거짓 시계 하나" src="./images/thumbnail.png" /></p>
+<p>이번 글에서는 NTP 시간 동기화가 어떻게 이루어지는지, 그리고 시계가 어긋나면 왜 보안 로그 분석이 무너지는지 정리해 보겠습니다. 핵심부터 세 줄로 적습니다.</p>
+<ul>
+<li>컴퓨터 시계는 그냥 두면 틀립니다. NTP는 네 개의 타임스탬프로 상대 시계와의 차이를 계산해 조금씩 바로잡습니다.</li>
+<li>서버 하나를 믿지 않습니다. 여러 서버의 오차 범위를 겹쳐 보고, 다수와 맞지 않는 시계를 버립니다.</li>
+<li>로그의 순서는 시계가 정합니다. 몇 분만 어긋나도 원인과 결과가 뒤집혀 보입니다.</li>
+</ul>
+<hr />
+<h2>■ 시계는 왜 혼자 두면 틀릴까</h2>
+<p>컴퓨터의 시계는 수정 발진기의 진동을 세어 시간을 만듭니다. 문제는 이 진동수가 정확히 표준값인 경우가 없다는 점입니다.</p>
+<p>이 오차를 ppm, 즉 백만분율로 나타냅니다. 하루는 86,400초이니 환산은 간단합니다.</p>
+<p><strong>하루 오차(초) = ppm × 86,400 ÷ 1,000,000</strong></p>
+<p>10ppm이면 하루 0.864초입니다. 비율로는 0.001%에 불과하지만, 20ppm짜리 시계를 한 달 방치하면 약 52초가 벌어집니다.</p>
+<p>온도도 영향을 줍니다. NTP 프로젝트의 FAQ는 일반적인 수정이 1°C에 약 1ppm씩 변한다고 설명합니다. 미국 표준기술연구소(NIST)의 오래된 자료에는 PC 하드웨어 시계가 하루 5~15초 틀리는 것이 보통이라는 서술도 있습니다. 10초라면 약 116ppm에 해당합니다.</p>
+<p>장비마다 폭은 다릅니다. 다만 결론은 같습니다. 한 번 맞추는 것으로는 부족하고, 계속 맞춰야 합니다.</p>
+<p><img alt="수정 발진기의 주파수 오차(ppm)를 하루 오차와 30일 누적 오차로 환산한 비교 표" src="./images/body-1.png" /></p>
+<hr />
+<h2>■ 스트라텀, 기준까지의 거리</h2>
+<p>그렇다면 누구의 시계에 맞출까요. NTP는 서버를 스트라텀(stratum)이라는 층으로 나눕니다.</p>
+<p>표준 문서인 RFC 5905의 정의는 이렇습니다. 1은 GPS 수신기 같은 기준 시계를 직접 갖춘 주 서버입니다. 2~15는 NTP를 통해 위층에서 시간을 받는 보조 서버이고, 16은 동기화되지 않았다는 표시입니다. 원자시계나 GPS 같은 기준 장치 자체는 흔히 스트라텀 0이라고 부릅니다.</p>
+<p>숫자가 작을수록 기준에 가깝습니다. 그러나 정확도 등급은 아닙니다. 가까운 스트라텀 3 서버가 멀고 혼잡한 스트라텀 1 서버보다 나을 수 있습니다.</p>
+<p>그래서 NTP는 층수와 별도로 '동기화 거리'를 계산합니다. 기준까지의 왕복 지연 절반에, 시간이 지날수록 커지는 불확실성을 더한 값입니다. 스스로 얼마나 틀렸을 수 있는지를 함께 들고 다니는 셈입니다.</p>
+<p><img alt="기준 시계에서 스트라텀 1, 2, 3으로 시간이 전달되는 계층 다이어그램과 16의 의미" src="./images/body-2.png" /></p>
+<hr />
+<h2>■ 네 개의 타임스탬프로 차이를 구하는 법</h2>
+<p>서버가 "지금 정각입니다"라고 답해도 그 답이 도착했을 때는 이미 과거입니다. NTP는 이 문제를 네 번의 기록으로 풉니다.</p>
+<ul>
+<li>T1: 클라이언트가 요청을 보낸 시각 (클라이언트 시계)</li>
+<li>T2: 서버가 요청을 받은 시각 (서버 시계)</li>
+<li>T3: 서버가 응답을 보낸 시각 (서버 시계)</li>
+<li>T4: 클라이언트가 응답을 받은 시각 (클라이언트 시계)</li>
+</ul>
+<p>여기서 두 값을 얻습니다.</p>
+<p><strong>오프셋 θ = ((T2 − T1) + (T3 − T4)) ÷ 2</strong></p>
+<p><strong>왕복 지연 δ = (T4 − T1) − (T3 − T2)</strong></p>
+<p>숫자를 넣어 보겠습니다. 서버 시계가 50ms 앞서 있고, 가는 길과 오는 길이 각각 20ms, 서버의 처리 시간이 1ms라고 가정합니다.</p>
+<p>T1을 0으로 두면 T2는 70, T3은 71, T4는 41이 됩니다. θ는 (70 + 30) ÷ 2 = 50ms, δ는 41 − 1 = 40ms입니다. 실제 차이를 정확히 찾아냈습니다.</p>
+<p><img alt="클라이언트와 서버 사이 T1~T4 메시지 교환과 오프셋 50ms, 지연 40ms 계산 과정" src="./images/body-3.png" /></p>
+<p>이 식에는 전제가 하나 숨어 있습니다. 가는 길과 오는 길에 걸린 시간이 같다는 가정입니다.</p>
+<p>이번에는 가는 데 35ms, 오는 데 5ms가 걸렸다고 해 보겠습니다. T1부터 T4는 0, 85, 86, 41입니다. 왕복 지연은 똑같이 40ms인데, 오프셋은 65ms로 나옵니다. 15ms가 틀렸습니다.</p>
+<p>클라이언트가 이 차이를 알아챌 방법은 없습니다. 네 숫자만으로는 "길이 비대칭"인지 "시계가 더 어긋난 것"인지 구분되지 않기 때문입니다. 위안이 있다면 오차에 상한이 있다는 것입니다. 비대칭으로 생기는 오차는 왕복 지연의 절반, 이 예에서는 20ms를 넘지 못합니다. 가까운 서버를 쓰라는 조언의 근거가 여기에 있습니다.</p>
+<hr />
+<h2>■ 한 번에 옮길까, 천천히 당길까</h2>
+<p>차이를 구했다면 시계를 고칠 차례입니다. 방법은 둘입니다.</p>
+<p><strong>step</strong>은 시각을 단번에 옮깁니다. 빠르지만, 시계를 뒤로 돌리면 이미 지나간 시각이 다시 나타납니다. 로그에는 같은 시각이 두 번 찍히고, 경과 시간이 음수로 계산되는 프로그램도 생길 수 있습니다.</p>
+<p><strong>slew</strong>는 시계의 속도를 살짝 바꿔 서서히 맞춥니다. 시간이 거꾸로 가지 않는 대신 느립니다. NTP의 최대 slew 속도로 알려진 500ppm으로 1초를 고치려면 2,000초, 약 33분이 걸립니다. 1시간이 틀렸다면 83일입니다.</p>
+<p>그래서 기준선을 둡니다. RFC 5905는 125ms, ntpd의 문서는 기본 128ms를 step 기준으로 적고 있습니다. 이보다 작으면 slew, 크면 step입니다. RFC는 1,000초를 넘는 차이를 '패닉'으로 분류합니다. 그 정도면 조정할 일이 아니라 무언가 잘못되었다고 보는 것입니다.</p>
+<p>chrony는 조금 다릅니다. 정상 운영 중에는 기본적으로 step을 하지 않습니다. 대신 <code>makestep</code> 설정으로 "차이가 몇 초를 넘으면, 처음 몇 번의 갱신까지만 step을 허용한다"고 정합니다. 부팅 직후에는 크게 맞추고 이후에는 부드럽게 따라가게 하려는 장치입니다.</p>
+<hr />
+<h2>■ 거짓말하는 시계를 걸러내는 방식</h2>
+<p>서버 하나만 보고 있으면 그 서버가 틀렸을 때 함께 틀립니다. 두 대라면 어긋났다는 사실은 알아도 누가 틀렸는지는 모릅니다.</p>
+<p>NTP는 다수의 합의를 이용합니다. 각 서버의 답을 점이 아니라 구간으로 봅니다. "차이는 4ms, 오차는 ±6ms"라면 −2ms에서 10ms까지가 그 서버의 주장입니다. 제대로 맞는 시계들이라면 이 구간이 서로 겹쳐야 합니다.</p>
+<p>과반의 서버가 겹치는 구간을 찾으면, 거기에 들지 못한 시계는 거짓 시계(falseticker)로 분류되어 버려집니다. 남은 쪽은 참 시계(truechimer)라고 부릅니다. 그다음 중심에서 통계적으로 가장 먼 후보를 차례로 덜어내고, 남은 값을 합쳐 최종 시각을 정합니다.</p>
+<p>과반이 필요하니 거짓 시계 한 대를 견디려면 최소 세 대가 있어야 합니다. 한 대가 끊기는 상황까지 생각하면 네 대가 더 편안합니다. 물론 한계도 있습니다. 네 대가 모두 같은 상위 서버를 따른다면 그것은 네 표가 아니라 한 표입니다.</p>
+<p><img alt="네 서버의 오차 구간을 겹쳐 다수의 교집합을 찾고 거짓 시계 D를 제외하는 그림" src="./images/body-4.png" /></p>
+<hr />
+<h2>■ 윤초, 그리고 2027년의 변화</h2>
+<p>시계끼리 합의해도 지구가 협조하지 않는 문제가 있습니다. 지구 자전은 일정하지 않아서, 1972년부터는 협정세계시(UTC)와 자전 기준 시각의 차이가 0.9초에 가까워지면 1초를 조정해 왔습니다. 이것이 윤초입니다.</p>
+<p>2016년 12월 31일에는 23시 59분 60초라는 시각이 실제로 삽입되었습니다. 유닉스 계열 시스템은 대개 마지막 초를 한 번 더 반복해 이를 처리하는데, 시각이 늘 증가한다고 믿는 소프트웨어에는 곤란한 일입니다.</p>
+<p>이를 피하려고 나온 방식이 스미어(smear)입니다. 구글은 UTC 정오부터 다음 날 정오까지 24시간에 걸쳐 1초를 나눠 넣습니다. 속도 변화는 약 11.6ppm이라 수정 발진기의 평소 오차에 묻힐 정도입니다. 대신 그동안은 표준 UTC와 최대 0.5초가량 다릅니다. 스미어를 쓰는 서버와 쓰지 않는 서버를 섞지 말라고 구글이 권하는 이유입니다.</p>
+<p>예전에는 윤초를 어떻게 견딜지가 숙제였습니다. 지금은 윤초 자체가 사라질 예정입니다.</p>
+<p>국제도량형총회(CGPM)는 2022년에 허용 차이를 2035년까지 늘리기로 했고, 2026년 10월 15일 결의 5에서 날짜를 앞당겨 확정했습니다. 2027년 5월 20일부터 UTC는 끊김 없이 이어지며, 허용 차이는 3,600초, 즉 1시간으로 넓어집니다. 결의문은 한 번도 시행된 적 없는 '음의 윤초'가 필요해질 확률이 2035년까지 30%에 이른다는 추정을 배경으로 들었습니다.</p>
+<p>그렇다고 과거 로그까지 바뀌지는 않습니다. 윤초 전후의 옛 기록을 다룰 때는 여전히 그 시스템이 반복했는지, 스미어를 썼는지 확인해야 합니다.</p>
+<hr />
+<h2>■ 시계가 어긋나면 로그 분석은 어떻게 무너질까</h2>
+<p>침해 사고 분석은 결국 순서를 맞추는 일입니다. "외부에서 로그인했고, 그 뒤에 파일 서버에 접근했다"는 문장은 두 장비의 시계가 같다는 전제 위에 서 있습니다.</p>
+<p>파일 서버의 시계만 7분 느리다고 가정해 보겠습니다. 실제로는 10시 정각 VPN 로그인, 10시 2분 파일 접근, 10시 3분 외부 전송이 일어났습니다. 그런데 파일 접근은 9시 55분으로 기록됩니다.</p>
+<p><img alt="파일 서버 시계가 7분 느릴 때 실제 순서와 기록된 순서가 뒤바뀌는 비교 타임라인" src="./images/body-5.png" /></p>
+<p>기록만 보면 로그인 5분 전에 파일이 열렸습니다. "로그인 후 5분 안에 대량 접근"이라는 탐지 규칙은 조용히 지나갑니다. 분석가는 내부자나 다른 경로를 의심하며 엉뚱한 곳을 파게 될지도 모릅니다.</p>
+<p>그래서 SIEM에서는 두 시간을 나눠 다룹니다. 이벤트 시간은 사건이 일어난 장비가 적은 시각이고, 수집 시간은 중앙 시스템이 받은 시각입니다. Elastic을 예로 들면 <code>@timestamp</code>와 <code>event.ingested</code>가 여기에 해당합니다.</p>
+<table>
+<thead>
+<tr>
+<th>구분</th>
+<th>이벤트 시간</th>
+<th>수집 시간</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>누가 찍나</td>
+<td>로그를 만든 장비</td>
+<td>중앙 수집 시스템</td>
+</tr>
+<tr>
+<td>강점</td>
+<td>사건의 실제 순서를 재구성</td>
+<td>한 시계로 찍어 기준이 일정</td>
+</tr>
+<tr>
+<td>약점</td>
+<td>장비 시계가 틀리면 함께 틀림</td>
+<td>전송 지연만큼 늦음</td>
+</tr>
+<tr>
+<td>어울리는 일</td>
+<td>타임라인 분석, 상관분석</td>
+<td>늦게 온 로그까지 놓치지 않는 탐지 실행</td>
+</tr>
+</tbody>
+</table>
+<p>어느 한쪽이 정답은 아닙니다. 둘 다 저장하고 그 차이를 지켜보시길 권합니다. 이벤트 시간이 수집 시간보다 미래라면 그 장비의 시계가 빠르거나 시간대 설정이 잘못되었다고 의심할 만합니다. 특정 장비만 늘 7분 뒤처진다면 전송 지연이거나 느린 시계입니다.</p>
+<p>인증도 시계에 기댑니다. Kerberos는 가로챈 인증 정보의 재사용을 막으려고 타임스탬프를 검사하며, 윈도우 환경의 일반적인 허용 차이는 5분입니다. 이를 넘으면 비밀번호가 맞아도 인증이 실패합니다. 일회용 비밀번호인 TOTP 역시 현재 시각으로 코드를 계산하므로, 서버와 휴대전화의 시계가 허용 폭을 넘게 벌어지면 올바른 코드가 거절됩니다. 허용 폭은 서비스마다 다를 수 있습니다.</p>
+<hr />
+<h2>■ 내 서버의 시계를 확인하는 법</h2>
+<p>chrony를 쓰는 리눅스라면 두 명령으로 대부분 파악됩니다.</p>
+<pre><code># 현재 오차와 드리프트
+chronyc tracking
+
+# 서버별 선택 상태
+chronyc sources -v
+</code></pre>
+<p><code>tracking</code>에서는 System time(NTP 시각과의 차이), Frequency(보정 전 드리프트), Leap status를 봅니다. <code>Not synchronised</code>가 보이면 우선 조치할 대상입니다. chrony 문서는 최악의 오차를 이렇게 계산합니다.</p>
+<p><strong>오차 상한 = |System time| + Root dispersion + Root delay ÷ 2</strong></p>
+<p>문서의 예시 출력값을 넣으면 약 7.9ms입니다. 현재 차이는 약 0.0065ms로 표시되지만, 보장할 수 있는 범위는 그보다 훨씬 넓다는 이야기입니다.</p>
+<p><code>sources</code>에서는 서버 앞의 기호를 읽습니다. ntpd 환경이라면 <code>ntpq -p</code>를 쓰면 되고, 이때도 각 줄의 첫 글자가 선택 상태를 뜻합니다.</p>
+<p><img alt="chronyc sources의 상태 기호 *, +, -, ?, x, ~ 의미를 정리한 카드" src="./images/body-6.png" /></p>
+<hr />
+<h2>■ NTP 자체도 지켜야 합니다</h2>
+<p>시간을 바꿀 수 있는 공격자는 로그의 순서와 인증서의 유효기간 판단까지 흔들 수 있습니다. 그런데 기본 NTP 응답에는 보낸 이를 확인할 암호학적 장치가 없습니다.</p>
+<p>이를 보완하는 표준이 2020년에 나온 NTS(RFC 8915)입니다. 먼저 TCP 4460 포트에서 TLS 1.3으로 서버를 확인하고 키를 나눈 뒤, 실제 시간 패킷에는 인증 정보를 붙입니다. chrony에서는 서버 설정에 <code>nts</code> 옵션을 더하는 방식입니다.</p>
+<p>만능은 아닙니다. 패킷을 위조하지 못하게 할 뿐, 중간에서 한쪽 방향만 늦추는 것은 막지 못합니다. 이때의 오차도 왕복 지연의 절반까지입니다. 또 인증서의 유효기간을 확인하려면 시계가 대략 맞아야 하는데, 처음 켠 장비는 그 시계를 믿기 어렵습니다. RFC도 이 순환 문제를 인정합니다.</p>
+<p>반대로 내 서버가 남을 공격하는 도구가 되는 일도 막아야 합니다. 옛 ntpd의 <code>monlist</code> 기능은 작은 요청에 큰 응답을 돌려주어 증폭 공격에 악용되었고(CVE-2013-5211), 미국 CISA는 증폭 계수를 556.9배로 적었습니다. 대응은 분명합니다.</p>
+<ul>
+<li>해당 기능이 빠진 버전으로 업데이트합니다.</li>
+<li>갱신이 어렵다면 <code>restrict default</code>에 <code>noquery</code>를 넣어 상태 조회를 막습니다.</li>
+<li>외부에 시간을 제공할 이유가 없는 서버라면 UDP 123 포트를 인터넷에 열어 두지 않습니다.</li>
+</ul>
+<hr />
+<p>정리하면 이렇습니다. 완벽한 시계는 없습니다. NTP 시간 동기화는 정답을 아는 기술이라기보다, 서로의 오차를 재고 믿을 만한 다수를 골라 차이를 좁혀 가는 절차에 가깝습니다.</p>
+<p>운영하시는 환경이 있다면 세 가지만 살펴보시면 좋겠습니다. 모든 장비가 서로 독립적인 시간 서버를 셋 이상 보고 있는지, 로그에 이벤트 시간과 수집 시간이 함께 남는지, 시계가 어긋났을 때 알림이 오는지입니다.</p>
+<p>"로그를 믿으려면, 먼저 시계를 믿을 수 있어야 합니다."</p>
+<p>사고가 난 뒤에 시계를 맞춰도 늦지 않느냐고 물으신다면, 앞으로의 기록은 바로잡을 수 있어도 이미 적힌 시각은 돌아오지 않는다고 답하겠습니다.</p>
+<hr />
+<h2>참고 자료</h2>
+<ul>
+<li><a href="https://www.rfc-editor.org/rfc/rfc5905.txt">RFC 5905 — Network Time Protocol Version 4</a></li>
+<li><a href="https://www.rfc-editor.org/rfc/rfc8915.txt">RFC 8915 — Network Time Security for NTP</a></li>
+<li><a href="https://chrony-project.org/doc/4.8/chronyc.html">chrony 4.8 — chronyc 매뉴얼</a></li>
+<li><a href="https://www.bipm.org/en/cgpm-2026/resolution-5">BIPM — 제28차 CGPM 결의 5 (2026)</a></li>
+<li><a href="https://www.bipm.org/en/cgpm-2022/resolution-4">BIPM — 제27차 CGPM 결의 4 (2022)</a></li>
+<li><a href="https://www.ntp.org/ntpfaq/NTP-s-sw-clocks-quality/">NTP FAQ — Clock Quality</a></li>
+<li><a href="http://doc.ntp.org/4.2.2/debug.html">NTP — Debugging Techniques</a></li>
+<li><a href="https://tf.nist.gov/general/pdf/1341.pdf">NIST — Computer Timekeeping (PDF)</a></li>
+<li><a href="https://developers.google.com/time/smear">Google — Leap Smear</a></li>
+<li><a href="https://developers.google.com/time/faq">Google Public NTP — FAQ</a></li>
+<li><a href="https://cloud.google.com/blog/products/gcp/making-every-leap-second-count-with-our-new-public-ntp-servers/?m=1">Google Cloud 블로그 — 2016년 윤초와 공개 NTP 서버</a></li>
+<li><a href="https://learn.microsoft.com/en-us/windows/security/threat-protection/security-policy-settings/maximum-tolerance-for-computer-clock-synchronization">Microsoft Learn — Kerberos 시계 동기화 최대 허용 오차</a></li>
+<li><a href="https://www.elastic.co/docs/manage-data/ingest/transform-enrich/ingest-lag">Elastic — Ingest lag</a></li>
+<li><a href="https://cisa.gov/ncas/alerts/TA14-013A">CISA — NTP Amplification Attacks (TA14-013A)</a></li>
+<li><a href="https://www.cisa.gov/ncas/alerts/TA14-017A">CISA — UDP-Based Amplification Attacks (TA14-017A)</a></li>
+</ul>
+<p class="hashtags">#NTP #시간동기화 #chrony #스트라텀 #윤초 #로그분석 #SIEM #Kerberos #NTS #정보보안</p>
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
