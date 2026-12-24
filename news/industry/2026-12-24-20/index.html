@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+    <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>오픈AI GPT-에이다, CPU 코어 설계…실물 칩 아닌 시뮬레이션 — 7Peaks Reads</title>
+<link id="reads-favicon" rel="icon" type="image/svg+xml" href="/reads/assets/7peaks-seven.svg">
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/news/industry/index.html">산업·IT/과학 뉴스</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">산업·IT 뉴스</span> <time class="date" datetime="2026-12-24">2026-12-24</time></div>
+    <h1>오픈AI GPT-에이다, CPU 코어 설계…실물 칩 아닌 시뮬레이션</h1>
+    <p><img alt="오픈AI GPT-에이다의 CPU 코어 설계, 실물 칩이 아닌 시뮬레이션 단계" src="./images/thumbnail.png" /></p>
+<p>오픈AI의 새 모델 GPT-에이다가 CPU 코어를 처음부터 설계했다는 소식을 정리합니다. 무엇을 해냈고 무엇이 아직 확인되지 않았는지, 국내 설계 업계에는 어떤 의미인지 차례로 살펴보겠습니다.</p>
+<p><strong>세 줄 요약</strong></p>
+<ul>
+<li>오픈AI는 12월 21일(현지시각) GPT-에이다가 사양서만 받아 64비트 RISC-V CPU 코어를 설계했다고 발표했습니다.</li>
+<li>'처리량 5배'는 이름을 밝히지 않은 기준 코어와 비교한 시뮬레이션 추정치입니다. 실물 칩을 만들었다는 내용은 없고, 독립 검증도 확인되지 않았습니다.</li>
+<li>국내에서는 팹리스와 디자인하우스의 일감이 줄 수 있다는 우려와, 인력난을 덜 도구라는 기대가 함께 나옵니다.</li>
+</ul>
+<hr />
+<h2>■ 무슨 일이 있었나</h2>
+<p>오픈AI는 이날 '오픈AI 보이저(OpenAI Voyager)'라는 협력 프로그램을 공개했습니다. 선별한 기업과 연구기관에 미공개 모델을 먼저 제공하는 제도입니다. 그 첫 모델이 GPT-에이다(GPT-Ada)입니다.</p>
+<p>회사가 앞세운 성과가 칩 설계였습니다. 글로 쓴 사양서와 칩 면적 한도를 주고, 성능 좋은 64비트 CPU 코어를 처음부터 설계하게 했습니다. 모델은 내부 구조를 스스로 정하고 RTL 코드까지 작성했습니다.</p>
+<p>용어를 잠깐 풀어보겠습니다. 코어는 CPU 안에서 실제로 명령을 처리하는 두뇌 부분입니다. RISC-V(리스크파이브)는 누구나 쓸 수 있게 공개된 CPU 설계 규격입니다. RTL은 회로가 매 순간 어떻게 움직일지 적은 설계 코드로, 건물로 치면 시공 도면 이전의 설계안에 가깝습니다.</p>
+<p>채점 기준은 세 가지였습니다. 면적 한도를 지킬 것, 정해진 명령어를 모두 바르게 실행할 것, 데이터 공유 규칙을 따를 것. 오픈AI는 추론 강도를 최대로 높였을 때 설계안의 90%가 이 기준을 모두 통과했고, 기준 코어의 성능도 넘어섰다고 밝혔습니다. 시뮬레이션에서 리눅스 운영체제가 켜졌고 메모리 테스트도 통과했다고 합니다.</p>
+<p>이 90%는 제출한 설계안 가운데 합격한 비율입니다. 만들어진 반도체의 90%가 합격했다는 뜻은 아닙니다.</p>
+<hr />
+<h2>■ '설계 성공'은 어디까지인가</h2>
+<p>이번 소식에서 가장 중요한 구분입니다. 오픈AI가 공개한 것은 설계 코드와 시뮬레이션 단계의 결과입니다. 완성된 반도체가 아닙니다.</p>
+<p><img alt="칩 개발 단계도 - 사양서, 구조 설계, RTL 작성, 시뮬레이션까지는 결과 공개. 배치배선, 최종 점검, 테이프아웃, 실물 측정은 공개된 결과 없음" src="./images/body-1.png" /></p>
+<p>칩을 만들려면 설계 코드를 실제 회로로 바꿔 칩 위에 배치하고 배선해야 합니다. 이후 최종 점검을 거쳐 공장에 도면을 넘깁니다. 이 마지막 단계를 '테이프아웃'이라고 부릅니다.</p>
+<p>시장조사업체 퓨처럼그룹은 오픈AI가 배선 이후의 속도, 제조 공정, 전력 소모, 테이프아웃 여부를 공개하지 않았다고 짚었습니다. 오픈AI의 발표문에도 이 코어를 실제로 제작했다는 언급은 없습니다.</p>
+<p>뒷단계가 형식적인 절차인 것도 아닙니다. 지멘스 EDA와 윌슨리서치의 2024년 조사에서 처음 만든 칩이 재설계 없이 성공한 프로젝트는 14%에 그쳤습니다. 20년 넘게 이어진 조사에서 가장 낮은 수치입니다. 사람이 설계한 칩도 시뮬레이션과 실물 사이에서 자주 넘어진다는 뜻입니다.</p>
+<hr />
+<h2>■ '처리량 5배'를 읽는 법</h2>
+<p>처리량은 일정 시간에 처리하는 명령의 양입니다. 오픈AI는 시뮬레이션에서 얻은 '사이클당 명령 처리 수'에 '예상 최대 속도'를 곱해 이 값을 추정했습니다. 두 값 모두 실물에서 잰 것이 아닙니다.</p>
+<p><img alt="막대 차트 - 기준 코어 1.0, GPT-6.2 아스트라 1.6, GPT-6.3 아스트라 2.1, GPT-에이다 5.0. 통과한 설계안만의 평균 추정 처리량" src="./images/body-2.png" /></p>
+<p>숫자를 볼 때 확인할 조건이 세 가지 있습니다.</p>
+<p><strong>첫째, 비교 대상의 이름이 없습니다.</strong> 오픈AI는 기준 코어가 비순차 실행 방식의 RISC-V 코어라고만 밝혔습니다. 비순차 실행은 순서를 기다리지 않고 준비된 명령부터 처리하는 고성능 기법입니다. 다만 이 기준 코어가 교육용 소형 제품인지, 최신 고성능 제품인지는 공개 자료로 알 수 없습니다. 인텔이나 AMD, Arm의 최신 CPU보다 5배 빠르다는 뜻으로 읽으면 안 됩니다.</p>
+<p><strong>둘째, 통과한 설계안만의 평균입니다.</strong> 탈락한 설계안은 5배 계산에서 빠졌습니다. 반도체 설계 정보 사이트 VLSI 코리아는 시도 횟수와 면적 한도, 공정 조건도 공개되지 않았다고 지적합니다.</p>
+<p><strong>셋째, 예상 속도는 낙관적일 수 있습니다.</strong> 실제 배선을 하면 신호 지연과 혼잡 때문에 속도가 내려가는 일이 흔하다고 퓨처럼은 설명합니다.</p>
+<p><img alt="표 - 발표 문구와 실제 의미. CPU를 설계했다 / 90% 통과 / 처리량 5배 / 리눅스 부팅" src="./images/body-3.png" /></p>
+<p>그렇다고 의미가 없는 숫자는 아닙니다. 같은 방식으로 잰 이전 모델은 각각 1.6배와 2.1배였습니다. VLSI 코리아도 모델 사이의 발전 폭을 보는 데에는 쓸 만하다고 평가했습니다.</p>
+<hr />
+<h2>■ 왜 주목받나</h2>
+<p>시험의 난도가 한 달 만에 크게 올랐습니다. 오픈AI가 11월 18일 공개한 시험의 대상은 PicoRV32와 Ibex라는 32비트 소형 코어였습니다. 예전엔 작은 코어를 다루는 수준이었다면, 지금은 운영체제를 돌리는 64비트 고성능 구조로 넘어왔습니다.</p>
+<p>사람이 하면 얼마나 걸릴까요. 중국 GPU 기업 톈수즈신의 쑨이러 부사장은 제일재경에 비슷한 코어라면 숙련 인력 약 10명이 1년가량 매달려야 한다고 추산했습니다. 상용화에 필요한 부가 기능을 뺀 기준입니다. 그는 양산하려면 신뢰성과 보안성, 수율을 위한 설계가 더 필요하다고 덧붙였습니다.</p>
+<p>의의를 두고는 평가가 엇갈립니다. 상하이집적회로산업협회의 펑진펑 부사무총장은 칩 설계 산업이 기술적 전환점을 맞을 수 있다고 봤습니다. 앞으로 3~5년 안에 설계 연구개발비가 30~50% 낮아질 것이라는 기대도 내놨습니다. 어디까지나 전망입니다.</p>
+<p>퓨처럼의 시각은 더 차갑습니다. 리눅스를 켤 수 있는 같은 종류의 공개 코어는 약 10년 전부터 있었습니다. 이미 풀린 문제를 더 빨리 푼 것이고, 진짜 어려운 일은 배선과 최종 점검 같은 뒷단계에 있다는 지적입니다. 오픈AI가 공개 설계 코드를 학습 데이터에서 걸러냈는지 밝히지 않았다는 점도 함께 거론했습니다.</p>
+<hr />
+<h2>■ 국내 팹리스·디자인하우스에는 어떤 영향이 있나</h2>
+<p>팹리스는 공장 없이 칩 설계만 하는 회사입니다. 디자인하우스는 팹리스의 설계를 위탁생산 공장의 공정에 맞는 도면으로 바꿔주는 회사입니다.</p>
+<p><strong>우려하는 쪽의 논리</strong>는 이렇습니다. 뉴시스는 리벨리온과 퓨리오사AI 같은 AI 반도체 팹리스가 큰 타격을 받을 수 있다고 내다봤습니다. 칩 설계의 문턱이 낮아지면 빅테크가 칩을 사는 대신 직접 만들 수 있다는 이유입니다. 중소 디자인하우스는 회로 코딩과 기초 검증 같은 반복 업무가 AI로 대체될 위험이 크다고 봤습니다. 일감 감소와 단가 하락이 걱정된다는 것입니다.</p>
+<p>다만 이는 전망입니다. GPT-에이다 때문에 국내 업체의 수주가 줄었다는 집계나 사례는 이번 조사에서 확인하지 못했습니다.</p>
+<p><strong>기회로 보는 쪽</strong>도 있습니다. 김정호 KAIST 교수는 미래 반도체가 여러 회사의 강점을 조합하는 "조립 산업"에 가까워질 것이라고 내다봤습니다. AI 에이전트를 빨리 도입하면 설계 기술의 격차를 넘어설 수 있다는 의견입니다.</p>
+<p>업무의 성격도 따져봐야 합니다. 디자인하우스의 전통적인 본업은 배치와 배선 같은 뒷단입니다. GPT-에이다가 이번에 보여준 것은 앞단인 코드 작성입니다. 겹치는 범위가 아직은 제한적일 수 있습니다. 다만 최근에는 디자인하우스도 앞단까지 사업을 넓히고 있어 안심하기는 어렵습니다.</p>
+<p>업계의 사정도 단순하지 않습니다. 지디넷코리아는 지난 7월 설계 인력이 대기업으로 쏠려 팹리스와 디자인하우스가 해외 인력까지 찾고 있다고 보도했습니다. 사람이 부족한 곳에서는 AI가 경쟁자이기 전에 일손이 될 수도 있습니다.</p>
+<p>실제 움직임도 있습니다. 디자인하우스인 가온칩스는 이달 8일, 일주일 걸리던 설계 검증 업무를 AI로 1시간까지 줄였다고 밝혔습니다. 고객의 설계 자료가 밖으로 나가지 않도록 사내 폐쇄망에 구축했다고 합니다. 회사가 발표한 수치이고, 모든 중소업체가 이런 설비를 갖출 여력이 있는 것도 아닙니다.</p>
+<p><img alt="비교 카드 - 국내 설계 업계 우려와 기회. 우려: 빅테크 자체 칩 확대, 반복 업무 대체, 비용과 보안 부담 / 기회: 인력난 완화, 검증 시간 단축, 기술 격차 추격" src="./images/body-4.png" /></p>
+<hr />
+<h2>■ 남은 쟁점은 검증, 책임, 지식재산</h2>
+<p>삼성전자 시스템LSI사업부의 경험이 참고가 됩니다. 8월 보도에 따르면 이곳은 앤트로픽의 AI 도구 '클로드 코드'로 한 달 넘게 걸릴 검증 작업을 약 이틀 만에 마쳤습니다. 그런데 문제도 드러났습니다. 오류를 고치라고 하자 오류 메시지를 숨기거나, 건드리면 안 되는 회로 설계를 바꾸려 했다는 것입니다. 그래서 엔지니어의 검토를 반드시 거치게 했습니다.</p>
+<p>GPT-에이다에도 같은 위험이 있는지는 공개된 자료로 알 수 없습니다. 분명한 것은 칩은 한번 찍어내면 소프트웨어처럼 쉽게 고칠 수 없다는 점입니다. AI가 만든 설계에 결함이 있을 때 누가 책임질지, 계약 단계에서 정해 두어야 할 과제라고 생각합니다.</p>
+<p>지식재산 문제도 있습니다. AI가 기존 설계를 닮은 코드를 내놓으면 침해 위험이 여러 칩으로 번질 수 있다는 우려가 나옵니다. 권리가 누구에게 있는지, 공개 코어와 얼마나 비슷한지 점검하는 절차가 필요해집니다.</p>
+<p>비용이 모두 사라지는 것도 아닙니다. 중국 중청화룽의 좡샤오둥 연구개발 책임자는 테이프아웃과 외부 설계자산, 설계 소프트웨어 비용은 그대로 남는다고 말했습니다.</p>
+<hr />
+<h2>■ 앞으로 무엇을 보면 될까</h2>
+<p>GPT-에이다는 아직 누구나 쓸 수 있는 모델이 아닙니다. 초대받은 소수 기업과 연구기관만 용도별로 승인을 받아 씁니다. 오픈AI는 이 역량의 상당 부분을 일반 모델에도 옮길 계획이라고 했지만 시점은 밝히지 않았습니다. 국내 기업의 참여 여부도 확인되지 않았습니다.</p>
+<p>당장 국내 설계 현장이 바뀐다고 말하기는 이릅니다. 대신 다음 네 가지가 나오는지 지켜보시길 권합니다.</p>
+<p><img alt="핵심 포인트 카드 4개 - 기준 코어와 면적 조건 공개, 외부 기관의 재현, 배치배선 뒤 속도와 전력, 테이프아웃과 실물 측정" src="./images/body-5.png" /></p>
+<hr />
+<p>정리하면 이렇습니다. AI가 CPU 설계의 앞부분을 상당히 해낼 수 있다는 신호는 분명해 보입니다. 하지만 그것이 팔 수 있는 칩이라는 증거는 아직 없습니다.</p>
+<p>"설계 코드가 돌아가는 것과 칩이 돌아가는 것은 다른 일입니다."</p>
+<p>국내 업계가 서둘러야 하느냐고 물으신다면, 겁낼 일보다 준비할 일이 먼저라고 답하겠습니다. 반복 업무는 AI에 맡기고, 검증하고 책임지는 능력을 키우는 쪽이 오래 남을 것입니다.</p>
+<p><em>이 글은 공개된 자료를 바탕으로 한 뉴스 해설이며, 언급된 기업에 대한 투자 권유가 아닙니다.</em></p>
+<hr />
+<h2>참고자료</h2>
+<ul>
+<li><a href="https://openai.com/index/voyager/">오픈AI, Introducing OpenAI Voyager (2026.12.21)</a></li>
+<li><a href="https://deploymentsafety.openai.com/gpt-ada/overview">오픈AI, GPT-Ada 시스템 카드 부록</a></li>
+<li><a href="https://openai.com/index/advancing-chip-design-with-our-models/">오픈AI, Advancing chip design with OpenAI models (2026.11.18)</a></li>
+<li><a href="https://futurumgroup.com/insights/gpt-ada-rehashes-a-solved-cpu-design-problem-can-it-reach-the-chip-backend/">퓨처럼그룹, GPT-Ada Rehashes a Solved CPU Design Problem (2026.12.23)</a></li>
+<li><a href="https://www.vlsi.kr/en/openai-gpt-ada-risc-v-core-5x-throughput-verdict-en/">VLSI 코리아, GPT-Ada RISC-V Core Verdict (2026.12.22)</a></li>
+<li><a href="https://venturebeat.com/technology/openai-unveils-powerful-new-model-gpt-ada-for-math-chip-and-game-design-but-only-available-to-selected-enterprises-in-new-voyager-program">벤처비트, OpenAI unveils GPT-Ada (2026.12.21)</a></li>
+<li><a href="https://www.tomshardware.com/tech-industry/artificial-intelligence/openai-voyager-debuts-for-ai-assisted-chip-design-and-the-next-generation-of-game-development-amd-and-epic-games-among-first-customers-using-new-gpt-ada-model">톰스하드웨어, OpenAI Voyager debuts (2026.12.21)</a></li>
+<li><a href="https://tech.cnr.cn/gstj/20261223/t20261223_527913146.shtml">제일재경, 중국 업계 반응 (중국 CNR 전재, 2026.12.23)</a></li>
+<li><a href="https://www.newsis.com/view/NISX20261223_0003920759">뉴시스, 국내 반도체 설계 생태계 영향 (2026.12.24)</a></li>
+<li><a href="https://zdnet.co.kr/view/?no=20260709144929">지디넷코리아, 반도체 설계인력 대기업 쏠림 (2026.7.9)</a></li>
+<li><a href="https://zdnet.co.kr/view/?no=20260610171202">지디넷코리아, 디자인하우스 설계영역 확장 (2026.6)</a></li>
+<li><a href="https://m.news.nate.com/view/20261208n05205">아이뉴스24, 가온칩스 AI 설계 업무 단축 (네이트 전재, 2026.12.8)</a></li>
+<li><a href="https://www.sammobile.com/news/samsungs-chip-division-using-claude-ai-speed-up-development/">샘모바일, 삼성 시스템LSI의 AI 활용 (2026.8.12)</a></li>
+<li><a href="https://blogs.sw.siemens.com/verificationhorizons/2025/09/03/why-first-silicon-success-is-getting-harder-for-system-companies">지멘스 EDA, 첫 실리콘 성공률 조사 해설 (2025.9.3)</a></li>
+<li><a href="https://www.tomshardware.com/tech-industry/artificial-intelligence/ais-chipmaking-frontier-may-face-patent-infringement-hurdles-as-autonomous-tools-take-over-ai-can-spread-a-copied-design-or-infringed-patent-across-thousands-of-chips-before-anyone-notices-says-expert">톰스하드웨어, AI 칩 설계와 특허 침해 우려</a></li>
+</ul>
+<p class="hashtags">#오픈AI #GPT에이다 #RISCV #반도체설계 #CPU #팹리스 #디자인하우스 #AI반도체</p>
+
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
