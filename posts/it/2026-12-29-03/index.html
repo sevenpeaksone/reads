@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+    <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YYYY와 yyyy의 차이 — 12월 마지막 주 날짜가 1년 앞서는 이유 — 7Peaks Reads</title>
+<link id="reads-favicon" rel="icon" type="image/svg+xml" href="/reads/assets/7peaks-seven.svg">
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2026-12-29">2026-12-29</time></div>
+    <h1>YYYY와 yyyy의 차이 — 12월 마지막 주 날짜가 1년 앞서는 이유</h1>
+    <p><img alt="YYYY와 yyyy의 차이를 다룬 글의 대표 이미지. 2026년 12월 29일이 2027-12-29로 찍히는 예" src="./images/thumbnail.png" /></p>
+<p>자바에서 <code>YYYY-MM-dd</code>로 오늘 날짜를 찍으면 <code>2027-12-29</code>가 나올 수 있습니다. 오늘은 2026년 12월 29일인데도 그렇습니다.</p>
+<p>이 글에서는 그 원리와 로케일별 차이, 실제 사고, 막는 방법을 정리합니다. 급하신 분을 위해 답부터 적습니다.</p>
+<ul>
+<li><code>yyyy</code>는 달력의 연도이고, <code>YYYY</code>는 "그 주가 속한 연도"입니다.</li>
+<li>한국 로케일에서는 올해 12월 27일부터 31일까지 <code>YYYY</code>가 2027을 냅니다.</li>
+<li>월·일과 함께 쓰는 연도는 <code>yyyy</code>나 <code>uuuu</code>로 적습니다. 가능하면 ISO 상수를 씁니다.</li>
+</ul>
+<hr />
+<h2>■ 연도가 둘인 까닭은 주가 해를 걸치기 때문이다</h2>
+<p>1년은 7일로 나누어떨어지지 않습니다. 그래서 어떤 주는 12월과 1월에 걸칩니다. 주 단위로 급여나 생산량을 집계하는 쪽에서는 이 주를 둘로 쪼개고 싶지 않습니다. 통째로 어느 한 해에 넣어야 합니다.</p>
+<p>이때 쓰는 연도가 주 기준 연도(week-based-year)입니다. 자바 문서도 한 주는 오직 한 해에만 속한다고 설명합니다. 주차와 짝을 이루라고 만든 값이므로 <code>2026-W53</code> 같은 표기에서는 이쪽이 맞습니다.</p>
+<p>문제는 이 연도를 월·일 옆에 붙일 때 생깁니다. <code>YYYY-MM-dd</code>는 주 달력의 연도와 일반 달력의 월·일을 이어 붙인 문자열입니다. 두 연도가 같은 날에는 티가 나지 않습니다. 걸친 주에 들어서면 어긋납니다.</p>
+<hr />
+<h2>■ 같은 주를 두고 한국과 ISO의 답이 갈린다</h2>
+<p>걸친 주를 어느 해에 넣을지는 두 가지 값으로 정해집니다. 한 주가 무슨 요일에 시작하는지, 그리고 새해 날짜가 며칠 이상 들어 있어야 첫 주로 치는지입니다. 자바에서는 <code>WeekFields</code>가 이 값을 들고 있습니다.</p>
+<p>ISO 8601은 월요일 시작에 최소 4일입니다. 흔히 "첫 목요일이 든 주가 1주차"라고 하는데, 같은 말입니다. 월요일에 시작한 주에 새해가 4일 이상 있으려면 목요일이 새해여야 합니다. 한국과 미국 로케일은 일요일 시작에 최소 1일입니다. 1월 1일이 하루만 끼어 있어도 그 주는 새해 첫 주가 됩니다.</p>
+<p>2027년 1월 1일은 금요일입니다. 여기에 대입하면 이렇습니다.</p>
+<ul>
+<li><strong>한국·미국 규칙</strong>: 12월 27일(일)~1월 2일(토). 1월 1일이 들어 있으니 2027년 1주차입니다.</li>
+<li><strong>ISO 규칙</strong>: 12월 28일(월)~1월 3일(일). 새해는 금·토·일 사흘뿐입니다. 4일에 못 미치므로 2026년 53주차입니다.</li>
+</ul>
+<p><img alt="2026년 말에 걸친 주를 한국·미국 규칙은 2027년 1주차로, ISO 규칙은 2026년 53주차로 판정하는 비교 그림" src="./images/body-1.png" /></p>
+<p>그래서 2026년은 ISO 기준으로 53주까지 있는 해입니다. 같은 금요일 하나를 두고 한쪽은 충분하다고, 다른 쪽은 모자란다고 본 셈입니다.</p>
+<hr />
+<h2>■ 올해 연말에 실제로 찍히는 값</h2>
+<p>OpenJDK 21.0.13.1에서 로케일을 바꿔 가며 실행해 보았습니다. <code>ofPattern</code>은 <code>DateTimeFormatter</code>의 정적 메서드입니다.</p>
+<pre><code class="language-java">LocalDate d = LocalDate.of(2026, 12, 29);
+
+// 2027-12-29
+d.format(ofPattern(&quot;YYYY-MM-dd&quot;, Locale.KOREA));
+
+// 2026-12-29
+d.format(ofPattern(&quot;YYYY-MM-dd&quot;, Locale.UK));
+
+// 2026-12-29
+d.format(ofPattern(&quot;yyyy-MM-dd&quot;, Locale.KOREA));
+</code></pre>
+<p>영국은 ISO와 같은 규칙을 씁니다. 그렇다고 영국 로케일이 안전하지는 않습니다. 틀리는 날이 뒤로 밀릴 뿐입니다.</p>
+<p><img alt="2026년 12월 26일부터 2027년 1월 4일까지 YYYY-MM-dd가 한국·미국 로케일과 영국·독일 로케일에서 출력하는 값 표" src="./images/body-2.png" /></p>
+<p>한국 로케일은 12월 27일부터 31일까지 1년 앞서갑니다. 영국 로케일은 그동안 멀쩡하다가 1월 1일부터 3일까지 1년 뒤로 갑니다. 방향까지 반대입니다.</p>
+<p>성가신 점이 둘 더 있습니다.</p>
+<p>첫째, 로케일을 적지 않은 <code>ofPattern("YYYY-MM-dd")</code>는 실행 환경의 기본 로케일을 따릅니다. 코드는 같은데 서버마다 결과가 달라질 수 있습니다. 중립적으로 보이는 <code>Locale.ROOT</code>도 이 JDK에서는 일요일 시작, 최소 1일이었습니다. 로케일을 바꾸는 것은 해결책이 아닙니다.</p>
+<p>둘째, 테스트하는 날을 잘못 고르면 통과합니다. 한국 로케일로 2020년부터 2047년까지 모든 날짜를 돌려 보니 10,227일 가운데 틀린 날은 84일이었습니다. 전부 12월 26일에서 31일 사이였습니다. 2022년처럼 하루도 틀리지 않는 해도 있습니다.</p>
+<hr />
+<h2>■ 트위터와 GOV.UK Pay에서 있었던 일</h2>
+<p>2014년 12월 29일, 트위터 안드로이드 앱과 모바일 웹 이용자들이 갑자기 로그아웃됐습니다. 다시 로그인할 수도 없었습니다. 가디언 보도에 따르면 영국 시간 자정부터 오전 5시 25분까지 이어졌습니다.</p>
+<p>당시 서버의 HTTP <code>Date</code> 헤더에는 <code>Mon, 29 Dec 2015</code>가 찍혀 있었습니다. 2015년 12월 29일은 화요일입니다. 요일은 2014년 것인데 연도만 앞서 있었습니다. 구글의 Error Prone 문서는 이 장애를 주 연도 오용의 예로 듭니다. 다만 트위터가 코드 수준의 원인을 직접 발표한 자료는 찾지 못했습니다.</p>
+<p>원인이 분명히 공개된 사례는 영국 정부의 결제 서비스 GOV.UK Pay입니다. 2020년 12월 29일, 새로 만든 API 키의 생성일이 2021년으로 표시됐습니다. 관련 없는 변경을 병합하다가 자동 테스트가 깨지면서 발견했습니다.</p>
+<p>개발자의 컴퓨터에서는 재현되지 않았습니다. 컴퓨터는 영국 로케일이었고, 운영용 도커 컨테이너는 미국 로케일이었기 때문입니다. 앞 절의 표가 그대로 일어난 것입니다. 2021년 1월 1일도 금요일이었으니, 달력 배치마저 올해와 같습니다.</p>
+<p>JDK도 예외가 아니었습니다. OpenJDK에는 정적 분석 도구가 찾아낸 <code>YYYY</code>를 고친 이력이 남아 있습니다. 부주의한 사람만 걸리는 함정으로 보기는 어렵습니다.</p>
+<hr />
+<h2>■ 로그와 정산에서는 오류 없이 조용히 틀린다</h2>
+<p>이 버그는 오류를 내지 않습니다. 형식이 올바른 날짜가 나오기 때문에 다음 시스템도 그대로 받습니다. 아래는 출력값에서 따라 나오는 영향입니다.</p>
+<p><strong>로그 파일명.</strong> 12월 25일부터 1월 3일까지의 파일을 만들어 이름순으로 정렬해 보았습니다. 12월 27~31일 로그가 1월 3일 뒤로 밀렸습니다. 파일명으로 보관 기간을 계산하는 정리 작업이라면, 이 파일들은 1년 가까이 미래의 것으로 보입니다. 지울 때가 와도 남습니다.</p>
+<p><img alt="12월 27일부터 31일 로그 파일이 2027-12 이름으로 저장되어 1월 파일 뒤로 정렬되는 모습" src="./images/body-3.png" /></p>
+<p><strong>SIEM과 관제.</strong> 이벤트 시각을 원문 문자열에서 뽑아 쓰는 환경이라면, 방금 일어난 로그인 실패가 1년 뒤의 사건이 됩니다. "최근 15분"을 보는 탐지 규칙에는 걸리지 않습니다. 수집 시각을 따로 저장해 두었다면 두 값의 차이로 찾아낼 수 있습니다.</p>
+<p><strong>정산과 통계.</strong> 12월 29일 매출이 <code>2027-12</code>로 묶이면 올해 12월 합계에서 빠집니다. 연말 마감과 겹치는 시기라 더 아픕니다.</p>
+<p>되돌리기 쉬운 정도도 방향에 따라 다릅니다. 한국 로케일이 만든 <code>2027-12-29</code>는 지금 기준으로 미래이니 골라내기 쉽습니다. 영국 로케일이 새해 첫날 만들 <code>2026-01-01</code>은 다릅니다. 진짜 2026년 1월 1일 데이터와 겉모습이 같습니다. 원본 시각이나 수집 시각이 없으면 가려내기 어렵습니다.</p>
+<hr />
+<h2>■ 대소문자 한 글자가 바꾸는 것들</h2>
+<p>함정은 <code>Y</code>만이 아닙니다. 자바 패턴에서는 대문자와 소문자가 서로 다른 필드입니다.</p>
+<p><img alt="YYYY, DD, mm, hh를 잘못 썼을 때 2026년 12월 29일 15시 7분의 출력과 발견이 늦어지는 이유 표" src="./images/body-4.png" /></p>
+<p><code>DD</code>는 연중 며칠째인지를 뜻합니다. 1월에는 일자와 값이 같아서 들키지 않다가, 2월 10일이 되면 <code>2026-02-41</code>이 나옵니다. <code>mm</code>은 분입니다. <code>LocalDate</code>에 쓰면 예외가 나지만, <code>LocalDateTime</code>에 쓰면 15시 7분이 7월로 둔갑합니다. <code>hh</code>는 12시간제라 오전·오후 표시가 없으면 0시 30분과 12시 30분이 똑같이 <code>12:30</code>입니다.</p>
+<p><code>y</code>와 <code>u</code>의 차이는 결이 다릅니다. 서기 날짜를 출력할 때는 같은 값입니다. 차이는 입력을 엄격하게 검사할 때 드러납니다.</p>
+<ul>
+<li>기본 모드에서 <code>yyyy-MM-dd</code>로 <code>2026-02-30</code>을 읽으면 오류 없이 2월 28일이 됩니다.</li>
+<li>엄격 모드(<code>ResolverStyle.STRICT</code>)에 <code>yyyy</code>를 쓰면 멀쩡한 <code>2026-12-29</code>도 실패합니다. <code>y</code>는 기원전·후를 함께 알아야 확정되는 연도이기 때문입니다.</li>
+<li>엄격 모드에 <code>uuuu</code>를 쓰면 정상 날짜는 통과하고 2월 30일은 거부됩니다.</li>
+</ul>
+<p>읽을 때의 <code>YYYY</code>도 조심해야 합니다. <code>DateTimeFormatter</code>는 예외를 던졌습니다. 오래된 <code>SimpleDateFormat</code>은 <code>2026-12-29</code>를 읽어 <code>2025-12-28</code>을 돌려주었습니다. 아무 경고도 없었습니다.</p>
+<hr />
+<h2>■ 다른 언어와 DB에도 있는 주 연도</h2>
+<p>이 실수가 되풀이되는 데는 이유가 있습니다. 같은 <code>YYYY</code>가 도구마다 다른 뜻입니다. PostgreSQL이나 Moment.js에서는 <code>YYYY-MM-DD</code>가 올바른 패턴입니다. 그 문자열을 자바로 옮기면 <code>2027-12-363</code>이 됩니다.</p>
+<p><img alt="Java, PostgreSQL, Python, PHP, date-fns, Moment.js에서 달력 연도와 주 연도를 나타내는 기호 비교표" src="./images/body-5.png" /></p>
+<p>이름만 다를 뿐 함정은 곳곳에 있습니다. PostgreSQL 16.16에서 <code>to_char</code>에 <code>IYYY-MM-DD</code>를 주면 2027년 1월 1일이 <code>2026-01-01</code>로 나옵니다. 반대로 <code>to_date</code>는 두 체계를 섞었다며 오류를 냈습니다. Python의 <code>%G</code>, PHP의 <code>o</code>도 새해 첫날에 2026을 냈습니다.</p>
+<p>막는 방식도 제각각입니다. date-fns 4.4.0은 <code>YYYY</code>를 만나면 <code>yyyy</code>를 쓰라며 예외를 던집니다. Apache Spark는 2020년에 주 기반 문자를 날짜 포맷에서 아예 금지했습니다. 나라마다 주의 시작이 달라 결과를 믿기 어렵다는 이유였습니다. PostgreSQL은 문서의 용어를 고쳤습니다. "ISO year"라는 이름이 표준 연도처럼 들린다는 지적이었는데, 이 제안이 올라온 날도 2014년 12월 29일이었습니다.</p>
+<hr />
+<h2>■ 사람의 눈 대신 규칙과 테스트에 맡긴다</h2>
+<p>예전에는 코드 리뷰에서 눈으로 걸러야 했습니다. 지금은 맡길 곳이 있습니다.</p>
+<p><img alt="YYYY 버그 예방 네 단계: ISO 상수 사용, 정적 분석, 경계일 테스트, 원본 시각 보존" src="./images/body-6.png" /></p>
+<p><strong>1. 패턴을 쓰지 않습니다.</strong> 표준 형식이면 <code>DateTimeFormatter.ISO_LOCAL_DATE</code>나 <code>BASIC_ISO_DATE</code>로 충분합니다. 패턴이 없으면 오타도 없습니다. 주차가 정말 필요할 때는 <code>ISO_WEEK_DATE</code>가 <code>2026-W53-2</code>를 만들어 줍니다.</p>
+<p><strong>2. 정적 분석을 켭니다.</strong> SonarQube의 S3986과 Error Prone의 <code>MisusedWeekYear</code>가 이 실수를 잡습니다. 둘 다 주차 <code>ww</code>와 함께 쓴 <code>YYYY</code>는 정상으로 봅니다. 이 규칙들은 문서로만 확인했습니다. 설정 파일이나 DB에 든 패턴은 자바 코드 분석만으로 놓칠 수 있으니, 저장소 전체에서 <code>YYYY</code>를 한 번 검색해 보시길 권합니다. JavaScript나 SQL에서는 정상일 수 있어 결과는 사람이 가려야 합니다.</p>
+<p><strong>3. 시계를 주입하고 경계일을 돌립니다.</strong> <code>LocalDate.now()</code>를 직접 부르는 코드는 연말이 와야 시험할 수 있습니다. <code>Clock</code>을 받게 하면 언제든 연말로 갈 수 있습니다.</p>
+<pre><code class="language-java">static String fileName(Clock clock) {
+    return &quot;app-&quot; + LocalDate.now(clock)
+        .format(DateTimeFormatter.ISO_LOCAL_DATE) + &quot;.log&quot;;
+}
+
+// 테스트: 특정 하루가 아니라 28년을 모두 확인
+ZoneId kst = ZoneId.of(&quot;Asia/Seoul&quot;);
+for (LocalDate d = LocalDate.of(2020, 1, 1);
+     d.getYear() &lt; 2048; d = d.plusDays(1)) {
+    Clock clock = Clock.fixed(
+        d.atStartOfDay(kst).toInstant(), kst);
+    assertEquals(&quot;app-&quot; + d + &quot;.log&quot;, fileName(clock));
+}
+</code></pre>
+<p>12월 31일 하루만 시험하는 것으로는 모자랍니다. 영국 로케일이라면 올해 12월 31일은 통과합니다. 하루를 고르는 대신 구간을 돌리는 편이 확실합니다. 기본 로케일을 쓰는 코드라면 한국과 영국 로케일로 각각 돌려 보시면 좋겠습니다.</p>
+<p><strong>4. 원본 시각을 남깁니다.</strong> 문자열과 별개로 epoch 값이나 UTC 시각, 수집 시각을 저장합니다. 앞의 세 가지가 모두 뚫렸을 때 복구의 기준이 됩니다.</p>
+<p>이 방법에도 빈틈은 있습니다. 외부 시스템이 보내는 날짜는 우리 테스트가 닿지 않습니다. 이번 주만큼은 들어온 데이터에 미래 날짜가 있는지 조회해 보실 만합니다.</p>
+<hr />
+<h2>■ 연말에만 드러나는 한 글자</h2>
+<p>정리하면 이렇습니다. <code>YYYY</code>는 고장 난 기능이 아닙니다. 주차와 함께 쓰라고 만든 연도를 월·일 옆에 놓았을 때 틀린 날짜가 됩니다. 언제 어느 쪽으로 틀리는지는 로케일이 정합니다.</p>
+<p>"월과 일 옆에는 yyyy, 주차 옆에는 YYYY."</p>
+<p>수정은 한 글자면 끝납니다. 어려운 것은 그 한 글자가 문제라는 사실을 알아차리는 일입니다. 오늘 저장소에서 <code>YYYY</code>를 검색해 아무것도 나오지 않는다면, 그 몇 초는 충분히 값을 한 것입니다.</p>
+<hr />
+<h2>참고 자료</h2>
+<p>직접 실행한 환경은 OpenJDK 21.0.13.1, PostgreSQL 16.16, Python 3.13.18, PHP 8.3.6, Node.js 22.24.0(date-fns 4.4.0, Moment.js 2.31.0)입니다. SonarQube, Error Prone, Apache Spark의 동작은 문서로만 확인했습니다. 트위터의 <code>Date</code> 헤더 값은 당시 Slashdot 게시물의 기록입니다.</p>
+<ul>
+<li><a href="https://cs-214.epfl.ch/jdk-21.0.9-docs/api/java.base/java/time/temporal/WeekFields.html">WeekFields — Java SE 21 API(EPFL 사본)</a></li>
+<li><a href="https://docs.oracle.com/javase/8/docs/api/java/time/format/DateTimeFormatter.html">DateTimeFormatter — Java SE 8 API, Oracle</a></li>
+<li><a href="https://technology.blog.gov.uk/2021/03/24/how-we-fixed-a-strange-week-year-bug/">How we fixed a strange 'week year' bug — Technology in government, GOV.UK</a></li>
+<li><a href="https://www.inkl.com/news/twitter-kicks-android-app-users-out-for-five-hours-due-to-2015-date-bug">Twitter kicks Android app users out for five hours due to 2015 date bug — The Guardian(inkl 게재본)</a></li>
+<li><a href="https://tech.slashdot.org/story/14/12/29/0418246/twitter-bug-locks-out-many-users">Twitter Bug Locks Out Many Users — Slashdot</a></li>
+<li><a href="https://errorprone.info/bugpattern/MisusedWeekYear">MisusedWeekYear — Error Prone</a></li>
+<li><a href="https://rules.sonarsource.com/java/RSPEC-3986">RSPEC-3986 — SonarSource Rules</a></li>
+<li><a href="https://bugs.openjdk.org/browse/JDK-8278137">JDK-8278137 — OpenJDK Bug System</a></li>
+<li><a href="https://www.postgresql.org/message-id/5888.1419865569%40sss.pgh.pa.us">The IYYY mess again — PostgreSQL 메일링 리스트</a></li>
+<li><a href="https://www.postgresql.org/docs/12/functions-formatting.html">Data Type Formatting Functions — PostgreSQL</a></li>
+<li><a href="https://git.odin.cse.buffalo.edu/ODIn/spark-instrumented-optimizer/src/commit/04f66bfd4eb863253ac9c30594055b8d5997c321/docs/sql-ref-datetime-pattern.md">SPARK-31879 datetime pattern 문서 — Apache Spark 커밋 사본</a></li>
+</ul>
+<p class="hashtags">#YYYY #yyyy #날짜포맷 #DateTimeFormatter #ISO8601 #WeekFields #자바 #로그관리 #SIEM</p>
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
