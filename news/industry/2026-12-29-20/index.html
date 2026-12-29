@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+    <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MS 웹서버 취약점 네메시스, 패치해도 웹셸과 탈취된 키는 남는다 — 7Peaks Reads</title>
+<link id="reads-favicon" rel="icon" type="image/svg+xml" href="/reads/assets/7peaks-seven.svg">
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/news/industry/index.html">산업·IT/과학 뉴스</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">산업·IT 뉴스</span> <time class="date" datetime="2026-12-29">2026-12-29</time></div>
+    <h1>MS 웹서버 취약점 네메시스, 패치해도 웹셸과 탈취된 키는 남는다</h1>
+    <p><img alt="네메시스 취약점을 패치해도 웹셸과 탈취된 키는 남는다는 내용의 대표 이미지" src="./images/thumbnail.png" /></p>
+<p>안랩이 마이크로소프트(MS) 웹서버 취약점 '네메시스'를 노린 웹셸 파일을 8일 동안 7,366개 탐지했다고 밝혔습니다. 이번 글에서는 패치를 마친 서버도 왜 다시 봐야 하는지, 기업과 기관은 무엇부터 확인해야 하는지 정리해 보겠습니다.</p>
+<p><strong>세 줄 요약</strong></p>
+<ul>
+<li>MS는 12월 8일 네메시스 패치를 내놨고, 공격은 하루도 지나지 않아 시작됐습니다.</li>
+<li>패치는 들어오는 문을 막습니다. 이미 심긴 웹셸을 지우거나 빼앗긴 인증키를 무효로 만들지는 못합니다.</li>
+<li>그래서 대응은 업데이트와 재부팅, 침해 흔적 조사, 키 교체까지 이어져야 합니다.</li>
+</ul>
+<hr />
+<h2>■ 무슨 일이 있었나</h2>
+<p>파이낸셜뉴스가 12월 29일 전한 안랩 ASEC(시큐리티 인텔리전스 센터)의 집계를 먼저 보겠습니다. 12월 9일부터 16일까지 탐지된 악성 웹셸 파일은 7,366개입니다. 9일에는 11개였는데 16일에는 3,551개로 늘었습니다. 320배가 넘습니다.</p>
+<p>웹셸은 웹서버에 몰래 올려 두는 작은 프로그램입니다. 공격자는 인터넷 주소로 접속해 서버에 명령을 내릴 수 있습니다. 건물에 비유하면 침입자가 안쪽에 달아 놓은 전용 뒷문입니다.</p>
+<p>공격자가 노린 것은 서버만이 아니었습니다. 안랩은 공격을 유인해 관찰하는 미끼 서버(허니팟)에서 30여 종의 인증 정보를 빼내려는 정황을 확인했다고 합니다. AWS 같은 클라우드, 오픈AI와 앤트로픽 같은 생성형 AI 서비스의 인증키가 포함됐습니다.</p>
+<p>네메시스(NemesIIS)는 CVE-2026-142748에 붙은 별명입니다. MS의 웹서버 프로그램인 IIS 위에서 ASP.NET이라는 웹 개발 기술이 돌아갈 때 생기는 문제입니다. 로그인하지 않은 외부인이 서버에서 코드를 실행할 수 있습니다. 심각도는 10점 만점에 9.8점입니다.</p>
+<p><img alt="12월 2일 보고부터 8일 패치, 9일 공격 확산, 29일 안랩 발표까지 네메시스 경과" src="./images/body-1.png" /></p>
+<hr />
+<h2>■ 우리 회사 서버도 해당될까</h2>
+<p>해당되는 것은 예전 방식의 ASP.NET입니다. 여러 보안 공지를 종합하면 .NET Framework 3.5와 4.6.2~4.8.1이 영향을 받습니다. 새 계열인 ASP.NET Core와 .NET 5 이상은 대상이 아닙니다.</p>
+<p>직접 만든 홈페이지가 없다고 안심하기는 어렵습니다. IIS와 ASP.NET이 켜져 있으면 기본 구성에서도 공격이 성립한다고 알려졌습니다. 메일 서버인 익스체인지, 문서 협업용 셰어포인트, 원격 데스크톱 웹 접속 화면도 IIS 위에서 움직입니다. 담당자가 'IIS를 쓴다'고 의식하지 못한 채 운영하는 서버가 있을 수 있다는 뜻입니다.</p>
+<p>함께 보도되는 다른 취약점과도 구분해야 합니다. 같은 시기에 IIS 관련 취약점 세 건이 잇따라 악용됐는데요. 수정 업데이트가 서로 달라 하나를 설치했다고 나머지가 해결되지는 않습니다.</p>
+<p><img alt="네메시스와 별개 IIS 취약점 2건의 심각도, 수정일, CISA 등재일 비교 표" src="./images/body-2.png" /></p>
+<p>특히 12월 16일은 혼동하기 쉽습니다. 이날 MS가 실제 악용을 확인하고 미국 사이버보안·인프라보안국(CISA)이 '악용 확인 취약점 목록(KEV)'에 올린 것은 별개 취약점인 IIS2Bleed입니다. 네메시스는 그보다 앞선 9일에 이미 등재됐습니다.</p>
+<hr />
+<h2>■ 패치만으로 끝나지 않는 이유</h2>
+<p>패치는 취약한 코드를 고칩니다. 패치 전에 벌어진 일까지 되돌리지는 않습니다. 남는 것은 크게 세 가지입니다.</p>
+<p><strong>첫째, 이미 심긴 웹셸입니다.</strong> 웹셸은 취약점을 통해 들어왔지만, 설치된 뒤에는 그 취약점이 없어도 작동할 수 있습니다. 자물쇠를 새로 달아도 안쪽 뒷문은 그대로인 셈입니다.</p>
+<p><strong>둘째, 머신키(machineKey)입니다.</strong> ASP.NET 서버가 쓰는 도장으로 생각하시면 쉽습니다. 서버는 로그인 상태나 화면 정보를 이용자에게 맡겼다가 돌려받을 때, 이 도장을 보고 진짜인지 판단합니다. 도장을 도둑맞으면 공격자가 만든 가짜 정보도 진짜로 통과합니다.</p>
+<p>클라우드보안연합(CSA)은 12월 업데이트가 기존 머신키를 바꾸지 않는다고 지적합니다. 훔친 키는 패치 뒤에도 유효하고, 공격 요청이 정상 서명을 달고 들어와 알아채기도 까다롭습니다. 예전 백업으로 서버를 되돌려도 옛 키가 함께 살아납니다.</p>
+<p><strong>셋째, 클라우드와 AI 서비스 키입니다.</strong> 이 키들은 애초에 서버 바깥의 서비스를 여는 열쇠입니다. 서버를 고치거나 폐기해도 해당 서비스에서 직접 폐기하지 않으면 계속 쓰일 수 있습니다. 클라우드 자료가 새거나, 남의 계정으로 AI를 돌려 요금을 떠안기는 피해를 떠올릴 수 있습니다. 뒤의 요금 피해는 보도된 사례가 아니라 키의 성격에서 나온 필자의 추론입니다.</p>
+<p><img alt="패치로 닫히는 침입 경로와 패치 뒤에도 남는 웹셸, 머신키, 클라우드·AI 키" src="./images/body-3.png" /></p>
+<hr />
+<h2>■ 7,366이라는 숫자는 어떻게 읽어야 할까</h2>
+<p>7,366개는 피해를 본 서버나 기업의 수가 아닙니다. 탐지된 파일의 수입니다. 한 서버에 웹셸이 여러 개 올라갈 수도 있고, 탐지 단계에서 차단된 파일이 포함됐을 수도 있습니다. 피해 서버 수와 국내 비중은 보도에서 확인되지 않습니다.</p>
+<p>다른 보안업체의 숫자와 나란히 놓으면 차이가 분명합니다. 저마다 재는 대상이 다릅니다.</p>
+<p><img alt="안랩, 헌트리스, 카스퍼스키, ESET이 각각 센 대상과 관측치 비교 표" src="./images/body-4.png" /></p>
+<p>ESET은 자사 수치가 전 세계 합계가 아니며, 같은 시스템을 거듭 두드린 시도가 많다고 스스로 밝혔습니다. 다른 업체의 수치도 자기 제품과 고객망에서 본 풍경입니다. 이들은 보안 제품과 서비스를 파는 회사이기도 합니다. 숫자는 위협이 번진 방향을 보는 참고 자료로 삼고, 서로 더하거나 순위를 매기지는 않는 편이 좋겠습니다.</p>
+<p>증가 폭도 조심스럽게 볼 필요가 있습니다. 첫날의 11개는 공격이 막 시작된 때의 값이라 배수가 크게 나옵니다. 그래도 패치가 나온 지 8일이 지난 날 하루 3,551개가 잡혔다는 사실은 가볍지 않습니다.</p>
+<hr />
+<h2>■ 패치와 공격 사이, 하루가 사라졌다</h2>
+<p>카스퍼스키는 12월 9일 오전 9시(세계표준시)경부터 전 세계 1,000개 이상 조직을 겨냥한 공격을 관찰했다고 밝혔습니다. 패치 공개 뒤 24시간이 되지 않은 때입니다. ESET은 패치 나흘 전인 4일부터 취약할 만한 IIS 서버를 찾는 스캔이 있었다고 했습니다. 다만 이는 서버를 훑은 움직임이지, 그때부터 뚫렸다는 뜻은 아닙니다.</p>
+<p>예전에는 패치가 나오면 시험해 보고 다음 정기 점검 때 적용하는 방식이 통했습니다. 지금은 그 사이에 공격이 끝나 있을 수 있습니다. CISA가 네메시스와 관련해 연방기관에 준 시한도 등재일부터 사흘 뒤인 12일이었습니다.</p>
+<p>담당자의 부담은 더 커졌습니다. 디지털데일리에 따르면 MS가 12월 정기 업데이트에서 고친 취약점은 1,329개입니다. 톰 갤러거 MS 부사장은 이달 패치 규모가 "2025년 한 해 전체를 넘어섰다"고 했습니다. 모두 같은 속도로 처리하기 어려우니, 인터넷에 노출된 서버와 실제 악용이 확인된 취약점을 먼저 골라내는 능력이 중요해집니다.</p>
+<h3>AI가 공격했다는 말, 어디까지 확인됐나</h3>
+<p>이번 사건에는 'AI 해킹'이라는 수식어가 자주 붙습니다. 주장마다 근거의 단단함이 다릅니다.</p>
+<table>
+<thead>
+<tr>
+<th>주장</th>
+<th>근거 수준</th>
+<th>내용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>공격에 AI 도구가 쓰였다</td>
+<td>직접 관측</td>
+<td>MS가 다수 공격에서 자율형 공격 도구 '아르텍스(ARTEX)'를 봤다고 발표</td>
+</tr>
+<tr>
+<td>초기 대량 공격이 AI로 자동화됐다</td>
+<td>추정</td>
+<td>카스퍼스키 연구팀의 추정</td>
+</tr>
+<tr>
+<td>AI가 공격 속도를 크게 앞당겼다</td>
+<td>미확인</td>
+<td>속도를 분석한 비트디펜더 자료에 사람과 견줄 기준이 없음</td>
+</tr>
+</tbody>
+</table>
+<p>MS도 아르텍스의 키 탐색이 성공했는지는 밝히지 않았고, 일부 활동은 보안 장치가 막았다고 했습니다. 배후도 지목하지 않았습니다. 한편 이 취약점을 찾아 MS에 알린 쪽도 AI의 도움을 받았습니다. 보안기업 서치라이트 사이버의 연구자가 오픈AI 모델을 활용해 발견했습니다. 방어하는 쪽과 공격하는 쪽의 시계가 함께 빨라진 것으로 보입니다.</p>
+<hr />
+<h2>■ 피해는 어디까지 드러났나</h2>
+<p>미국 법무부는 12월 16일 폐기 절차를 밟던 구형 시스템이 사고의 영향을 받아 가동을 멈췄다고 인정했습니다. 보안업체 갬빗 시큐리티는 이를 직원용 비상 통신 시스템과 네메시스 공격으로 연결했습니다. 직원 전화번호와 문자 내역이 담긴 데이터베이스에 접근한 정황도 보도됐습니다. 다만 해크리드는 법무부가 시스템 이름이나 침입 경로까지 설명하지는 않았다고 전합니다. 정부가 인정한 범위와 연구진의 분석은 나눠 읽어야 합니다.</p>
+<p>보안기업도 예외가 아니었습니다. 트렌드마이크로는 자사 IIS 서버 한 대에서 로그인 비밀번호를 포함한 파트너 포털 정보가 유출됐다고 공개했습니다. 다른 곳에서는 랜섬웨어 배포로 이어진 사례도 보고됐습니다.</p>
+<p>국내 상황은 아직 흐릿합니다. 이효은 카스퍼스키 한국지사장은 국내 기업들이 IIS로 웹과 이메일을 운영해 노출 위험이 크다고 했습니다. 국내 한 제약기업의 자료가 유출된 정황을 데일리시큐가 보도했다고 IT위키는 전합니다. 기업 이름과 유출 범위는 공식 확인되지 않았고, 필자도 원문은 열람하지 못했습니다. 국내 피해의 공식 집계 역시 찾지 못했습니다.</p>
+<p>가까운 일본의 사례는 참고할 만합니다. 정보처리추진기구(IPA)는 네메시스 악용 가능성이 있는 피해 신고를 여러 건 받았습니다. 보안 관제의 경보는 없었는데 로그를 살피다 흔적을 찾은 경우도 있었습니다. 경보가 울리지 않았다는 사실만으로 안전을 단정하기 어려운 이유입니다.</p>
+<hr />
+<h2>■ 기업과 기관이 확인할 순서</h2>
+<p>CSA와 IPA, ESET이 공개한 권고의 공통점을 모으면 여섯 단계로 정리됩니다.</p>
+<p><img alt="찾기, 보존·격리, 업데이트, 흔적 조사, 키 교체, 재구축·감시 6단계" src="./images/body-5.png" /></p>
+<ol>
+<li><strong>찾기.</strong> IIS와 ASP.NET이 켜진 서버를 모두 적습니다. 인터넷에 직접 연결되지 않은 내부 서버도 넣습니다.</li>
+<li><strong>보존하고 격리하기.</strong> 침해가 의심되면 접속 기록 같은 증거부터 남기고 외부 접속을 막습니다.</li>
+<li><strong>업데이트하고 재부팅하기.</strong> 12월 8일의 .NET Framework 업데이트와 윈도 누적 업데이트, 10일의 긴급 업데이트를 확인합니다. IIS만 다시 켜는 것으로는 부족하고 서버 전체를 재부팅해야 합니다.</li>
+<li><strong>흔적 조사하기.</strong> 패치를 마친 서버도 대상입니다. 낯선 웹 파일, 예약 작업, 계정이 있는지 봅니다.</li>
+<li><strong>키 바꾸기.</strong> 유출 가능성이 있으면 머신키를 같은 키를 쓰는 모든 서버에서 교체합니다. 데이터베이스 비밀번호와 클라우드·AI 서비스 키도 새로 발급하고 옛 키는 폐기합니다.</li>
+<li><strong>다시 세우고 지켜보기.</strong> 깊이 침해된 서버는 청소보다 재구축이 낫습니다. 이후 옛 키를 쓰려는 시도가 있는지 살핍니다.</li>
+</ol>
+<p>순서에는 이유가 있습니다. 웹셸이 남은 상태에서 키부터 바꾸면 새 키까지 다시 빼앗길 수 있습니다. 증거를 남기기 전에 서버를 밀어 버리면 무엇이 유출됐는지 알기 어려워집니다.</p>
+<p>윈도 서버 2012와 2012 R2는 사정이 다릅니다. CSA에 따르면 MS 권고에 이들의 수정본이 없습니다. 인터넷에서 떼어 내고 교체 계획을 세우는 편이 현실적입니다.</p>
+<p>실제 조치는 MS와 한국인터넷진흥원(KISA) 보호나라의 최신 권고를 기준으로 하시길 권합니다. 업데이트 번호와 대상은 운영체제마다 다르고, 내용이 바뀔 수도 있습니다.</p>
+<hr />
+<h2>■ 남은 쟁점은 비용과 책임</h2>
+<p>여기부터는 필자의 해석입니다. 이번 일은 보안 예산의 무게중심을 바꿀 만합니다. 패치 적용률만 재던 조직이라면 서버 목록 관리, 로그 보관, 키 교체 훈련에도 돈과 사람을 써야 합니다. 특히 머신키나 클라우드 키를 바꾸면 연결된 서비스가 멈출 수 있어, 평소 연습하지 않은 조직일수록 교체를 미루기 쉽습니다.</p>
+<p>책임을 따지는 질문도 달라질 수 있습니다. "패치를 했는가"에 더해 "언제 했고, 그 전에 들어온 흔적은 확인했는가"를 묻게 될 것입니다. 서버 운영을 외부에 맡긴 곳이라면 침해 조사와 키 교체가 계약 범위에 들어 있는지 미리 살펴보시면 좋겠습니다.</p>
+<p>법무부 사례에서 눈에 띄는 대목은 그 시스템이 폐기를 앞두고 있었다는 점입니다. 곧 없앨 서버는 관리에서 멀어지지만, 꺼지기 전까지는 공격자에게 똑같은 입구입니다. 구형 시스템을 언제 끌지 정하는 일도 보안 업무에 속합니다.</p>
+<p>앞으로 볼 것은 세 가지입니다. 안랩의 17일 이후 탐지 추이, 국내 피해의 공식 집계, 그리고 훔친 키를 이용한 뒤늦은 침입이 드러나는지입니다. 마지막 항목은 시간이 걸릴 수 있습니다. 키를 쥔 공격자는 서두를 이유가 적기 때문입니다.</p>
+<hr />
+<p>마지막으로 한 가지만 덧붙이겠습니다. MS 웹서버 취약점 네메시스를 두고 담당자에게 물을 말은 "패치했습니까"에서 한 걸음 더 나아가야 합니다.</p>
+<p><strong>"패치하기 전에 누가 다녀갔는지 확인했습니까."</strong></p>
+<p>아직 답할 수 없다면, 연말의 남은 며칠은 그 답을 찾는 데 쓰실 만합니다.</p>
+<p><em>이 글은 방어 목적의 뉴스 해설이며 공격 방법은 다루지 않습니다. 언급된 상장사와 보안업체에 대한 투자 권유나 제품 추천이 아닙니다. MS 권고 원문과 안랩 ASEC 보고서 원문은 작성 시점에 직접 열람하지 못해, 관련 내용은 보도와 다른 기관의 자료로 확인했습니다.</em></p>
+<h2>참고자료</h2>
+<ul>
+<li><a href="https://www.fnnews.com/news/202612291822563560">MS 웹 서버 취약점 악용 공격 확산…클라우드·AI 인증키도 노려</a> (파이낸셜뉴스, 2026-12-29)</li>
+<li><a href="https://www.datanet.co.kr/news/articleView.html?idxno=301450">'네메시스' 악용 공격 확산…美 법무부 피해 공개</a> (데이터넷, 2026-12-18)</li>
+<li><a href="https://www.newstap.co.kr/news/articleView.html?idxno=340669">MS IIS 취약점 패치 공개 하루도 안 돼 공격</a> (뉴스탭, 2026-12-21)</li>
+<li><a href="https://www.ddaily.co.kr/page/view/2026121116182737879">MS 웹서버 노린 고위험 취약점 악용…멈추지 않는 AI 해킹</a> (디지털데일리, 2026-12-13)</li>
+<li><a href="https://www.ipa.go.jp/security/security-alert/2026/alert20261217.html">NemesIIS 대응 재차 주의 환기(일본어)</a> (일본 IPA, 2026-12-17)</li>
+<li><a href="https://labs.cloudsecurityalliance.org/research/csa-research-note-nemesiis-machine-key-persistence-20261214/">Patched but Still Owned: ASP.NET Machine Key Theft</a> (클라우드보안연합, 2026-12-14)</li>
+<li><a href="https://eset.com/blog/en/research/iis-servers-siege-week-nemesiis-exploitation/">네메시스 악용 일주일 분석(영어)</a> (ESET, 2026-12-16)</li>
+<li><a href="https://app.opencve.io/insights/nemesiis">NemesIIS 사건 타임라인</a> (OpenCVE, 2026년 12월 갱신)</li>
+<li><a href="https://www.securityweek.com/microsoft-flags-in-the-wild-exploitation-of-iis2bleed-vulnerability/amp/">IIS2Bleed 악용 확인 보도</a> (시큐리티위크, 2026년 12월)</li>
+<li><a href="https://hackread.com/doj-cyberattack-legacy-system-nemesiis/">DOJ Confirms Cyberattack on Legacy System</a> (해크리드, 2026년 12월)</li>
+<li><a href="https://itwiki.kr/w/NemesIIS">NemesIIS 문서</a> (IT위키, 국내 제약기업 보도 재인용 확인용)</li>
+</ul>
+<p>#네메시스 #IIS취약점 #웹셸 #머신키 #마이크로소프트보안 #안랩 #사이버보안 #클라우드보안</p>
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
