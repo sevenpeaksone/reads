@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ko" data-reads-theme="light-v9">
+<head>
+    <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>미래 예약 시각, UTC로만 저장하면 안 되는 이유 — 시간대와 서머타임 — 7Peaks Reads</title>
+<link id="reads-favicon" rel="icon" type="image/svg+xml" href="/reads/assets/7peaks-seven.svg">
+<script id="reads-theme-init">(function () {
+  var root = document.documentElement;
+  root.classList.remove("dark");
+  root.dataset.readsColorMode = "light";
+  root.style.colorScheme = "light";
+  try {
+    localStorage.removeItem("spk-theme");
+  } catch (error) {
+    // Light presentation also works when browser storage is unavailable.
+  }
+})();</script>
+<script id="reads-theme-script" src="/reads/assets/reads-theme.js?v=light-v9" defer></script>
+<link id="site-chrome-css" rel="stylesheet" href="/reads/assets/reads-theme.css?v=light-v9">
+</head>
+<body data-reads-view="article" data-reads-theme="light-v9">
+<div id="read-progress"></div>
+<nav id="site-nav" aria-label="글 탐색"><div class="nav-home"><a class="company-brand" href="https://7peaks.io/ko/" aria-label="7Peaks 홈페이지"><img class="reads-wordmark" src="/reads/assets/7peaks-wordmark-light.svg" alt="7Peaks"></a><a class="reads-home" href="/reads/index.html">Reads</a></div><a class="nav-list" href="/reads/posts/it/index.html">IT 목록</a><span class="nav-spacer"></span><span class="read-time" id="read-time"></span></nav>
+<main class="wrap">
+    <div class="meta"><span class="badge">IT</span> <time class="date" datetime="2027-01-01">2027-01-01</time></div>
+    <h1>미래 예약 시각, UTC로만 저장하면 안 되는 이유 — 시간대와 서머타임</h1>
+    <p>예약 시각을 UTC로만 저장하면, 저장한 값은 그대로인데 약속이 한 시간 어긋날 수 있습니다.<br />
+이번 글에서는 그 원리를 시간대 데이터베이스와 서머타임 규칙 변경으로 풀어 보겠습니다.</p>
+<p>먼저 결론을 적습니다.</p>
+<ul>
+<li>이미 일어난 일은 UTC로 저장합니다.</li>
+<li>미래의 약속은 <strong>현지시각과 시간대 ID</strong>를 원본으로 저장합니다. UTC는 거기서 계산한 값으로 둡니다.</li>
+<li>규칙이 바뀌면 그 계산값을 다시 만듭니다.</li>
+</ul>
+<p><img alt="썸네일: 미래 예약 시각을 UTC로만 저장하면 안 되는 이유" src="./images/thumbnail.png" /></p>
+<p>본문의 실행 결과는 리눅스 컨테이너에서 직접 돌려 얻었습니다. 자바 21, 파이썬 3.13, PostgreSQL 16.16, MySQL 8.0.46이며, 별도 표시가 없으면 시간대 데이터는 2026f입니다.</p>
+<hr />
+<h2>■ +09:00과 Asia/Seoul은 다른 정보입니다</h2>
+<p><code>+09:00</code>은 오프셋입니다. UTC와 아홉 시간 차이가 난다는 숫자 하나입니다.</p>
+<p><code>Asia/Seoul</code>은 시간대 ID입니다. 서울의 시계가 언제 어떤 오프셋을 썼고, 앞으로 무엇을 쓸 예정인지까지 가리키는 이름입니다.</p>
+<p>지금 서울에서는 둘의 결과가 같습니다. 그래서 바꿔 써도 되는 것처럼 보입니다.</p>
+<p>뉴욕에서는 차이가 바로 드러납니다. 뉴욕의 1월은 <code>-05:00</code>, 7월은 <code>-04:00</code>입니다. 1월에 오프셋만 적어 두면 7월의 시각은 틀립니다.</p>
+<p>자바로 확인했습니다. <code>2027-01-15T09:00-05:00</code>에 여섯 달을 더하면 오프셋은 <code>-05:00</code>에 묶여 있습니다. 그 순간 뉴욕의 벽시계는 9시가 아니라 10시입니다.</p>
+<p><img alt="오프셋 +09:00과 시간대 ID Asia/Seoul이 담는 정보의 차이 비교 표" src="./images/body-1.png" /></p>
+<p>오프셋은 계산의 <strong>결과</strong>이고, 시간대 ID는 계산의 <strong>근거</strong>인 셈입니다.</p>
+<hr />
+<h2>■ tz database는 규칙의 역사책이자 예보입니다</h2>
+<p>그 근거를 모아 둔 곳이 IANA tz database입니다. 리눅스, 자바, PostgreSQL, 파이썬이 모두 이 데이터를 가져다 씁니다.</p>
+<p>원본은 텍스트이고, 뼈대는 세 가지입니다.</p>
+<ul>
+<li><strong>Zone</strong>: 지역별 기본 오프셋의 이력</li>
+<li><strong>Rule</strong>: 서머타임을 언제 시작하고 끝내는지에 관한 규칙</li>
+<li><strong>Link</strong>: 같은 지역을 가리키는 별칭</li>
+</ul>
+<p>서울 항목을 옮기면 이렇습니다. 왼쪽이 오프셋, 오른쪽이 그 구간의 끝입니다.</p>
+<pre><code>Zone Asia/Seoul  8:27:52  -   LMT   1908 Apr
+                 8:30     -   KST   1912
+                 9        -   JST   1945 Sep 8
+                 9        KR  K%sT  1954 Mar 21
+                 8:30     KR  K%sT  1961 Aug 10
+                 9        KR  K%sT
+</code></pre>
+<p>마지막 줄에는 끝나는 날짜가 없습니다. "달리 정해질 때까지 이 규칙이 이어진다"는 뜻입니다.</p>
+<p>바로 이 줄이 미래를 다룹니다. PostgreSQL 문서도 미래 시각에는 현재 알려진 최신 규칙이 무기한 이어진다고 가정한다고 적고 있습니다.</p>
+<p>과거 칸은 기록이지만, 미래 칸은 예보입니다. 미래 시각을 UTC로 바꾸는 일은 그 예보로 계산하는 일입니다.</p>
+<p><img alt="tz database의 Zone Rule Link 원본이 zic 컴파일을 거쳐 운영체제 자바 데이터베이스로 퍼지는 흐름도" src="./images/body-2.png" /></p>
+<hr />
+<h2>■ 2026년에만 여러 정부가 시계를 바꿨습니다</h2>
+<p>예보가 빗나가는 일은 드물지 않습니다. 시계 규칙은 물리 법칙이 아니라 정부의 결정이기 때문입니다.</p>
+<p>캐나다 브리티시컬럼비아주가 좋은 예입니다. 주정부는 2026년 3월 2일, 엿새 뒤인 3월 8일의 시계 조정이 마지막이라고 발표했습니다. 밴쿠버의 시계는 이제 겨울에도 <code>-07:00</code>입니다. 옛 규칙대로라면 11월 1일에 <code>-08:00</code>으로 돌아갔어야 합니다.</p>
+<p>변경은 이어졌습니다. 앨버타주는 연중 <code>-06:00</code>, 모로코는 연중 <code>+00:00</code>으로 옮겼습니다. 매니토바주는 연중 <code>-05:00</code>을 택했습니다. 쿠바는 11월 1일에 시계를 되돌리지 않기로 했습니다.</p>
+<p>시간대 데이터의 옛 버전을 차례로 내려받아 같은 약속을 계산해 보았습니다. 약속은 <strong>현지시각 2027년 1월 15일 오전 9시</strong>입니다.</p>
+<p><img alt="시간대 데이터 버전별로 현지 2027년 1월 15일 오전 9시의 UTC 값이 달라지는 표. 밴쿠버 에드먼턴 카사블랑카 위니펙 아바나" src="./images/body-3.png" /></p>
+<p>약속은 한 글자도 바뀌지 않았습니다. 그런데 다섯 도시 모두 UTC 값이 한 시간씩 움직였습니다.</p>
+<p>IANA의 안내 문서는 규칙 변경을 시계에 영향을 주기 1년 전에는 공포하라고 권합니다. 현실은 다릅니다. 쿠바의 변경을 담은 2026f는 10월 27일에 나왔습니다. 적용일까지 닷새였습니다.</p>
+<hr />
+<h2>■ 저장한 UTC는 그대로인데 약속이 밀립니다</h2>
+<p>밴쿠버 사용자가 2026년 1월에 1년 뒤 진료를 예약했다고 가정하겠습니다. 시각은 2027년 1월 15일 오전 9시입니다.</p>
+<p>당시 규칙은 겨울 <code>-08:00</code>이었습니다. 서버는 <code>17:00Z</code>를 저장합니다. 그 시점에는 옳은 값입니다.</p>
+<p>이후 규칙이 바뀌어 겨울에도 <code>-07:00</code>이 됩니다. 저장된 <code>17:00Z</code>를 새 규칙으로 읽으면 현지시각은 <strong>오전 10시</strong>입니다. 진료는 9시인데 알림은 10시를 가리킵니다.</p>
+<p><img alt="밴쿠버 오전 9시 예약이 17:00Z로 저장된 뒤 규칙 변경으로 10시로 표시되는 과정. 원본을 남긴 경우 16:00Z로 재계산되어 9시 유지" src="./images/body-4.png" /></p>
+<p>여기서 더 아쉬운 것은 되돌릴 근거가 없다는 점입니다. <code>17:00Z</code>만 남으면 사용자가 원래 9시라고 말했는지 알 수 없습니다. 시간대 ID와 옛 규칙의 버전까지 알아야 겨우 역산할 수 있습니다.</p>
+<p>그래서 무엇을 약속했는지에 따라 원본을 달리 둡니다.</p>
+<div style="overflow-x:auto"><table>
+<thead>
+<tr>
+<th>상황</th>
+<th>원본으로 저장할 값</th>
+<th>이유</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>로그, 결제 완료, 센서 기록</td>
+<td>UTC 순간</td>
+<td>이미 일어난 한 순간</td>
+</tr>
+<tr>
+<td>병원·식당·회의 예약</td>
+<td>현지시각 + 시간대 ID</td>
+<td>사람은 벽시계를 보고 움직임</td>
+</tr>
+<tr>
+<td>토큰 만료, "30분 뒤" 알림</td>
+<td>UTC 순간</td>
+<td>경과 시간이 기준</td>
+</tr>
+<tr>
+<td>전 세계 동시 공개</td>
+<td>UTC 순간</td>
+<td>모두에게 같은 순간이 기준</td>
+</tr>
+<tr>
+<td>생일, 기념일</td>
+<td>날짜만</td>
+<td>순간이 아니라 달력의 칸</td>
+</tr>
+</tbody>
+</table></div>
+<p>미래라고 모두 현지시각인 것은 아닙니다. 규칙이 바뀌었을 때 <strong>벽시계와 순간 중 무엇을 지켜야 하는지</strong> 묻는 편이 정확합니다.</p>
+<p>.NET 날짜 라이브러리 Noda Time을 만든 존 스키트도 같은 결론을 냈습니다. 사용자가 준 현지시각을 보존하고, UTC는 언제든 다시 만들 수 있는 파생값으로 다루자는 것입니다.</p>
+<hr />
+<h2>■ 없는 시각과 두 번 오는 시각</h2>
+<p>현지시각을 원본으로 두면 새 숙제가 생깁니다. 서머타임이 있는 곳에서는 현지시각과 순간이 늘 일대일로 맞지 않습니다.</p>
+<p>뉴욕의 2027년 3월 14일을 보겠습니다. 새벽 2시가 되는 순간 시계는 3시로 건너뜁니다. <strong>2시 30분은 존재하지 않습니다.</strong></p>
+<p>11월 7일에는 반대입니다. 새벽 2시에 시계가 1시로 돌아갑니다. <strong>1시 30분은 두 번 옵니다.</strong> 두 시각의 간격은 한 시간입니다.</p>
+<p><img alt="뉴욕 2027년 3월 14일 2시 30분 공백과 11월 7일 1시 30분 중복을 보여주는 두 개의 시간선" src="./images/body-5.png" /></p>
+<p>문제는 도구마다 처리가 다르다는 점입니다. 같은 두 시각을 넣어 보았습니다.</p>
+<div style="overflow-x:auto"><table>
+<thead>
+<tr>
+<th>도구</th>
+<th>없는 시각 02:30</th>
+<th>두 번 오는 01:30</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>자바 <code>atZone</code></td>
+<td>03:30으로 밀림</td>
+<td>앞의 것 (05:30Z)</td>
+</tr>
+<tr>
+<td>파이썬 <code>zoneinfo</code> 기본값</td>
+<td>07:30Z (= 03:30)</td>
+<td>앞의 것 (05:30Z)</td>
+</tr>
+<tr>
+<td>PostgreSQL <code>AT TIME ZONE</code></td>
+<td>07:30Z (= 03:30)</td>
+<td><strong>뒤의 것 (06:30Z)</strong></td>
+</tr>
+<tr>
+<td>MySQL <code>TIMESTAMP</code> 삽입</td>
+<td>오류 1292</td>
+<td>앞의 것 (05:30Z)</td>
+</tr>
+</tbody>
+</table></div>
+<p>자바에서 계산한 값과 PostgreSQL에서 계산한 값이 한 시간 다를 수 있다는 뜻입니다. 변환은 한 곳에서만 하는 것이 안전합니다.</p>
+<p>정책도 미리 정해 두어야 합니다. 없는 시각이면 입력 단계에서 알리고, 두 번 오는 시각이면 어느 쪽인지 묻는 식입니다. 자바의 <code>ZonedDateTime.ofStrict</code>는 맞지 않는 조합에 예외를 던지므로 검증에 쓸 만합니다.</p>
+<hr />
+<h2>■ java.time 네 가지 타입의 자리</h2>
+<ul>
+<li><code>Instant</code>: 시간선 위의 한 점입니다. 과거 기록에 맞습니다.</li>
+<li><code>LocalDateTime</code>: 벽시계에 보이는 숫자입니다. 이것만으로는 순간을 알 수 없습니다.</li>
+<li><code>OffsetDateTime</code>: 벽시계 숫자와 오프셋입니다. 순간은 정해지지만 규칙은 모릅니다.</li>
+<li><code>ZonedDateTime</code>: 시간대 ID까지 품은 타입입니다. 계산에 적합합니다.</li>
+</ul>
+<p>하루를 더하는 연산에서도 차이가 납니다. 뉴욕의 3월 13일 오전 9시로 실행한 결과입니다.</p>
+<pre><code>plusDays(1)   -&gt; 2027-03-14T09:00-04:00[America/New_York]
+plusHours(24) -&gt; 2027-03-14T10:00-04:00[America/New_York]
+</code></pre>
+<p>"내일 같은 시각"과 "24시간 뒤"는 다른 요구입니다.</p>
+<p><code>ZonedDateTime</code>을 문자열로 통째로 저장하는 방법에도 함정이 있었습니다. 옛 오프셋이 박힌 문자열을 새 규칙에서 읽어 보았습니다.</p>
+<pre><code>parse(&quot;2027-01-15T09:00-08:00[America/Vancouver]&quot;)
+  -&gt; 2027-01-15T10:00-07:00[America/Vancouver]
+</code></pre>
+<p>JDK 21은 벽시계 9시가 아니라 옛 오프셋이 가리키던 순간을 지켰습니다. 예약의 원본이라면 <code>LocalDateTime</code>과 <code>ZoneId</code>를 <strong>두 칸으로 나누어</strong> 저장하는 편이 분명합니다.</p>
+<hr />
+<h2>■ timestamptz는 시간대를 저장하지 않습니다</h2>
+<p>PostgreSQL의 <code>timestamp with time zone</code>은 이름이 오해를 부릅니다. 공식 문서는 값을 UTC로 저장하며 원래 시간대는 보존하지 않는다고 밝힙니다. 출력할 때 세션 시간대로 바꿔 보여줄 뿐입니다.</p>
+<p>규칙 변경도 재현해 보았습니다. 옛 데이터 2025b로 서버를 띄워 밴쿠버 예약을 넣고, 2026f로 바꾼 뒤 다시 띄웠습니다.</p>
+<pre><code class="language-sql">SELECT start_utc AT TIME ZONE tz   AS shown,
+       local_start AT TIME ZONE tz AS recomputed
+FROM booking;
+--        shown        |       recomputed
+-- 2027-01-15 10:00:00 | 2027-01-15 16:00:00+00
+</code></pre>
+<p><code>timestamptz</code>에 넣은 값은 10시로 밀렸습니다. 현지시각 열에서는 올바른 <code>16:00Z</code>가 나왔습니다.</p>
+<p>눈여겨볼 결과가 하나 더 있습니다. UTC를 저장형 생성 열로 만들어 두면 자동으로 맞춰질 것 같습니다. 실제로는 <strong>옛 값 17:00Z에 그대로 머물렀습니다.</strong> 데이터베이스는 시간대 규칙이 바뀐 것을 행의 변경으로 보지 않습니다.</p>
+<p>MySQL의 <code>TIMESTAMP</code>도 세션 시간대와 UTC 사이를 오갑니다. 같은 실험에서 9시 예약이 10시로 보였습니다. 숫자를 그대로 담는 <code>DATETIME</code>은 9시를 지켰습니다. 미래 예약에는 <code>DATETIME</code>과 시간대 ID 열을 함께 두는 구성이 맞습니다.</p>
+<p>MySQL은 시간대 이름을 쓰려면 별도 테이블에 규칙을 적재해야 합니다. 적재 전에는 <code>CONVERT_TZ</code>가 <code>NULL</code>을 돌려주었습니다. 새 규칙을 적재한 뒤에도 이미 쓰던 시간대는 <strong>서버를 재시작하기 전까지 옛 결과</strong>가 나왔습니다.</p>
+<hr />
+<h2>■ 반복 일정은 시각이 아니라 규칙을 저장합니다</h2>
+<p>매주 수요일 뉴욕 오전 9시 회의를 서울에서 참석한다고 하겠습니다.</p>
+<p>2027년 3월 10일에는 서울 시각 밤 11시입니다. 다음 주인 17일에는 밤 10시입니다. 서울의 시계는 가만히 있었는데 회의가 한 시간 당겨집니다.</p>
+<p>따라서 반복 일정은 "매주 수요일, 09:00, America/New_York"이라는 규칙으로 저장합니다. 개별 회차의 UTC는 가까운 기간만 펼쳐 두고, 규칙이 바뀌면 다시 펼칩니다.</p>
+<p>스케줄러도 기준 시간대를 확인해야 합니다. 쿠버네티스 CronJob은 <code>.spec.timeZone</code>에 이름을 적을 수 있고, 이 기능은 1.27부터 안정 단계입니다. 비워 두면 컨트롤러가 도는 곳의 시간대를 따릅니다.</p>
+<p>데비안 cron의 설명서에는 서머타임 처리가 적혀 있습니다. 건너뛴 시간대의 작업은 전환 직후 실행하고, 반복된 시간대의 작업은 다시 실행하지 않습니다. 다만 시와 분을 지정한 작업에만 해당합니다.</p>
+<p>구현마다 다르니 정산이나 백업은 전환이 잦은 새벽 1~3시를 피하시길 권합니다. 같은 날짜로 두 번 실행되어도 결과가 같게 만들면 더 안전합니다.</p>
+<hr />
+<h2>■ 한국에도 과거의 함정이 있습니다</h2>
+<p>지금 한국에는 서머타임이 없습니다. 그래서 <code>+09:00</code>을 상수로 박아 둔 코드가 많고, 현재 시각만 다룬다면 잘 드러나지 않습니다.</p>
+<p>과거로 가면 이야기가 달라집니다. 한국의 서머타임은 1948~51년, 1955~60년, 그리고 1987~88년에 시행됐습니다. 표준시 자체도 1954년 3월 21일 <code>+08:30</code>으로 바뀌었다가 1961년 8월 10일 <code>+09:00</code>으로 돌아왔습니다.</p>
+<p>생년월일을 자정의 순간으로 저장하면 이 이력에 걸립니다.</p>
+<ul>
+<li><strong>1988년 7월 1일생</strong>: 서울의 자정은 <code>1988-06-30T14:00Z</code>입니다. 이를 <code>+09:00</code> 고정으로 읽으면 6월 30일 밤 11시, 생일이 하루 당겨집니다.</li>
+<li><strong>1955년 5월 5일생</strong>: 이날 서울에는 0시가 없습니다. 서머타임이 자정에 시작되어 하루가 1시부터 열립니다.</li>
+<li><strong>1961년 8월 10일생</strong>: 30분을 앞당긴 날이라 하루가 0시 30분에 시작합니다.</li>
+</ul>
+<p>생일은 순간이 아니라 날짜입니다. 자바라면 <code>LocalDate</code>, 데이터베이스라면 <code>DATE</code>로 두면 피할 수 있습니다.</p>
+<p>참고로 1961년 변경일을 8월 7일로 적은 자료도 있습니다. 관련 논문의 표를 보면 7일은 법률의 날짜, 10일은 시행일입니다.</p>
+<hr />
+<h2>■ tzdata는 보안 패치처럼 관리합니다</h2>
+<p>원본을 잘 저장해도 규칙이 낡으면 계산이 틀립니다.</p>
+<p>우분투 24.04의 변경 기록을 보면 시차가 보입니다. 브리티시컬럼비아 변경을 담은 2026b는 원본이 4월 22일, 패키지 기록은 6월 23일입니다. 쿠바 변경의 2026f 패키지는 11월 3일 자입니다. <strong>적용일인 11월 1일보다 늦었습니다.</strong></p>
+<p>업데이트할 곳도 한 군데가 아닙니다. 오라클은 자바의 시간대 데이터가 운영체제와 별개라서 OS 패치로 바뀌지 않는다고 안내합니다. 배포판이 만든 OpenJDK는 다를 수 있으니 직접 확인하는 편이 낫습니다. 데이터베이스, 컨테이너 이미지, 사용자의 휴대폰도 저마다 버전이 있습니다.</p>
+<p>자바에서는 한 줄로 버전을 알 수 있습니다.</p>
+<pre><code class="language-java">ZoneRulesProvider.getVersions(&quot;Asia/Seoul&quot;).lastKey()  // 2026f
+</code></pre>
+<p>제가 권하는 구성은 이렇습니다.</p>
+<p><img alt="예약 테이블 구성과 재계산 절차. local_start tz_id가 원본, start_utc tzdb_version이 파생. tzdata 갱신 후 미래 행만 재계산" src="./images/body-6.png" /></p>
+<ul>
+<li><code>local_start</code>와 <code>tz_id</code>를 원본으로 둡니다. 되도록 장소도 남깁니다.</li>
+<li><code>start_utc</code>는 정렬과 알림 조회를 위한 파생값입니다. 여기에 인덱스를 겁니다.</li>
+<li><code>tzdb_version</code>에는 계산에 쓴 규칙 버전을 적습니다.</li>
+<li>데이터가 갱신되면 <strong>아직 오지 않은 행만</strong> 다시 계산합니다. 값이 달라진 예약은 기록하고, 알림도 새로 겁니다.</li>
+</ul>
+<p>장소를 남기는 이유가 있습니다. 규칙만 바뀌는 것이 아니라 지역이 갈라지기도 합니다. 2025년에는 칠레 아이센주가 따로 떨어져 <code>America/Coyhaique</code>라는 새 ID가 생겼습니다. 기존 ID를 그대로 둔 예약은 재계산만으로 고쳐지지 않습니다.</p>
+<p>재계산의 핵심은 짧습니다. 파이썬으로 적고 실행해 확인했습니다.</p>
+<pre><code class="language-python">def resolve(local, tz):
+    z = ZoneInfo(tz)
+    a, b = (local.replace(tzinfo=z, fold=f) for f in (0, 1))
+    utc = a.astimezone(timezone.utc)
+    if a.utcoffset() == b.utcoffset():
+        return utc, &quot;ok&quot;
+    back = utc.astimezone(z).replace(tzinfo=None)
+    return utc, &quot;overlap&quot; if back == local else &quot;gap&quot;
+</code></pre>
+<p>밴쿠버 예약은 <code>16:00Z</code>로 바뀌어 갱신 대상이 되었고, 서울 예약은 그대로였습니다. 뉴욕의 두 시각은 각각 <code>gap</code>과 <code>overlap</code>으로 걸러졌습니다.</p>
+<p>이 방식이 완벽하지는 않습니다. 정부 발표가 늦으면 재계산도 늦습니다. 열이 늘고 배치 작업도 하나 생깁니다. 국내 사용자만 있고 며칠 앞의 예약만 받는다면 이득이 작을 수 있습니다. 그래도 원본 두 열은 처음부터 남겨 두시면 좋겠습니다. 나중에 복원하기가 가장 어려운 정보이기 때문입니다.</p>
+<hr />
+<p>결국 남는 것은 하나입니다.</p>
+<p>예전에는 "시각은 무조건 UTC로"라는 말이 답이었습니다. 지금은 "무엇을 약속했는가"를 먼저 묻습니다.</p>
+<p><strong>과거는 순간으로 기록하고, 미래는 약속한 말 그대로 기록합니다.</strong></p>
+<p>1년 뒤의 오전 9시가 정확히 언제냐고 물으신다면, 아직은 아무도 확정할 수 없다고 답하겠습니다. 다만 그 약속이 오전 9시였다는 사실만은 지킬 수 있습니다.</p>
+<p class="hashtags">#시간대 #UTC #서머타임 #tzdata #예약시스템 #자바 #PostgreSQL #MySQL</p>
+
+<h2>참고 자료</h2>
+<p>직접 열람한 문서</p>
+<ul>
+<li><a href="https://www.iana.org/time-zones">IANA Time Zone Database</a></li>
+<li><a href="https://www.iana.org/time-zones/releases/2026f">IANA, 2026f 릴리스 노트</a></li>
+<li><a href="https://lists.iana.org/hyperkitty/list/tz-announce@iana.org/2026/7/">tz-announce, 2026c 공지</a></li>
+<li><a href="https://lists.iana.org/hyperkitty/list/tz-announce@iana.org/2026/10/">tz-announce, 2026f 공지</a></li>
+<li><a href="https://www.iana.org/time-zones/tz-link.html">IANA, Time zone and daylight saving time data</a></li>
+<li><a href="https://codeblog.jonskeet.uk/2019/03/27/storing-utc-is-not-a-silver-bullet">Jon Skeet, Storing UTC is not a silver bullet</a></li>
+<li><a href="https://www.postgresql.org/docs/17/datatype-datetime.html">PostgreSQL 17 문서, Date/Time Types</a></li>
+<li><a href="https://docs.oracle.com/cd/E17952_01/mysql-9.7-en/timestamp-lookups.html">MySQL 9.7 매뉴얼, TIMESTAMP 조회와 시간대</a></li>
+</ul>
+<p>검색 결과의 발췌로 확인한 문서</p>
+<ul>
+<li><a href="https://news.gov.bc.ca/releases/2026AG0013-000209">브리티시컬럼비아 주정부 보도자료, 2026년 3월 2일</a></li>
+<li><a href="https://www.iana.org/time-zones/releases/2026b">IANA, 2026b 릴리스 노트</a></li>
+<li><a href="https://www.oracle.com/anz/java/technologies/javase/timezones.html">Oracle, Timezones and the TZupdater</a></li>
+<li><a href="https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs">Kubernetes 문서, CronJob</a></li>
+<li><a href="https://theme.archives.go.kr/next/koreaOfRecord/summerTime.do">국가기록원, 표준시와 서머타임</a></li>
+<li><a href="https://koreascience.or.kr/article/CFKO200223421081329.pdf">홍성길·류찬수, 우리나라 표준시 관련 논문</a></li>
+</ul>
+<p>실습 환경의 패키지 문서: Ubuntu 24.04 tzdata 변경 기록, Debian cron(8) 설명서</p>
+  </main>
+<button id="to-top" aria-label="맨 위로">↑</button>
+<script id="site-chrome-js">
+(function(){
+  var rt=document.getElementById('read-time');
+  if(rt){ var txt=(document.body.innerText||'').replace(/\s/g,'');
+    rt.textContent='약 '+Math.max(1,Math.round(txt.length/500))+'분 읽기'; }
+  var pb=document.getElementById('read-progress'), tt=document.getElementById('to-top');
+  function onScroll(){ var h=document.documentElement;
+    var sh=h.scrollHeight-h.clientHeight, p=sh>0?(h.scrollTop/sh*100):0;
+    if(pb) pb.style.width=p+'%';
+    if(tt) tt.classList.toggle('show', h.scrollTop>400); }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+  if(tt) tt.addEventListener('click',function(){window.scrollTo({top:0,behavior:'smooth'});});
+})();
+</script>
+<script data-goatcounter="https://sevenpeaks.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
+</body>
+</html>
